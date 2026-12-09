@@ -29,12 +29,12 @@ It uses all available CPU cores by default. If you want to leave some headroom f
 
 | # | Contributor | Timesteps contributed |
 |---|---|---|
-| 1 | mc-server | 168,840,436 |
+| 1 | mc-server | 171,220,738 |
 | 2 | smoke-test-worker | 567,914 |
 | 3 | fake-test-worker | 103,756 |
 | 4 | docker-smoke-test | 6,862 |
 
-_Last updated: 2026-12-09 00:49 UTC_
+_Last updated: 2026-12-09 00:50 UTC_
 <!-- STATS:END -->
 
 ## Using the trained weights
