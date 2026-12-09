@@ -9,7 +9,7 @@ training throughput, not a separate copy.
 1. Install [Docker Desktop](https://www.docker.com/products/docker-desktop/) (Windows, Mac, or Linux — one installer, nothing to configure).
 2. Open a terminal and run:
    ```
-   docker run --rm rlbot-worker:latest --server rlbot.playit.plus:54664 --name YOUR_NAME
+   docker run --rm ghcr.io/robc17/rlbot-worker:latest --server rlbot.playit.plus:54664 --name YOUR_NAME
    ```
    Replace `YOUR_NAME` with any nickname — it's how you'll show up on the leaderboard below.
 3. That's it. Leave it running as long as you like. Stop it any time with `Ctrl+C` or `docker stop`.
