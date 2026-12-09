@@ -9,7 +9,7 @@ training throughput, not a separate copy.
 1. Install [Docker Desktop](https://www.docker.com/products/docker-desktop/) (Windows, Mac, or Linux — one installer, nothing to configure).
 2. Open a terminal and run:
    ```
-   docker run --rm rlbot-worker:latest --server <SERVER_ADDRESS> --name YOUR_NAME
+   docker run --rm rlbot-worker:latest --server rlbot.playit.plus:54664 --name YOUR_NAME
    ```
    Replace `YOUR_NAME` with any nickname — it's how you'll show up on the leaderboard below.
 3. That's it. Leave it running as long as you like. Stop it any time with `Ctrl+C` or `docker stop`.
@@ -25,17 +25,6 @@ It uses all available CPU cores by default. If you want to leave some headroom f
 ## Stats
 
 <!-- STATS:START -->
-**Total compute contributed:** 0 years, 0 months, 0 days, 1 hours across **5** machines ever (2 contributing right now).
-
-| # | Contributor | Timesteps contributed |
-|---|---|---|
-| 1 | mc-server | 182,862,360 |
-| 2 | smoke-test-worker | 567,914 |
-| 3 | fake-test-worker | 103,756 |
-| 4 | claude-code-host | 29,814 |
-| 5 | docker-smoke-test | 6,862 |
-
-_Last updated: 2026-12-09 00:54 UTC_
 <!-- STATS:END -->
 
 ## Using the trained weights
