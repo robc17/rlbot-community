@@ -51,16 +51,16 @@ It uses all available CPU cores by default. If you want to leave some headroom f
 ## Stats
 
 <!-- STATS:START -->
-**Total in-game play time:** 2 years, 9 months, 0 days, 16 hours of simulated Rocket League (~453x real-time -- RocketSim runs physics far faster than real-time, across many parallel matches at once). That's over 0 years, 0 months, 2 days, 4 hours of wall-clock training.
+**Total in-game play time:** 2 years, 6 months, 13 days, 2 hours of simulated Rocket League (~371x real-time -- RocketSim runs physics far faster than real-time, across many parallel matches at once). That's over 0 years, 0 months, 2 days, 11 hours of wall-clock training.
 
-**Total compute contributed by the community:** 0 years, 0 months, 0 days, 13 hours across **2** machines ever (2 contributing right now).
+**Total compute contributed by the community:** 0 years, 0 months, 0 days, 19 hours across **2** machines ever (1 contributing right now).
 
 | # | Contributor | Timesteps contributed |
 |---|---|---|
-| 1 | mc-server | 1,548,723,088 |
-| 2 | buddgaf | 28,104,336 |
+| 1 | mc-server | 2,031,942,040 |
+| 2 | buddgaf | 80,752,000 |
 
-_Last updated: 2026-12-09 12:41 UTC_
+_Last updated: 2026-12-09 19:26 UTC_
 <!-- STATS:END -->
 
 ## Using the trained weights
