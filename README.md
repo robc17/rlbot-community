@@ -25,6 +25,15 @@ It uses all available CPU cores by default. If you want to leave some headroom f
 ## Stats
 
 <!-- STATS:START -->
+**Total training time:** 0 years, 0 months, 1 days, 17 hours (since this project started).
+
+**Total compute contributed by the community:** 0 years, 0 months, 0 days, 1 hours across **1** machines ever (1 contributing right now).
+
+| # | Contributor | Timesteps contributed |
+|---|---|---|
+| 1 | mc-server | 230,018,918 |
+
+_Last updated: 2026-12-09 01:13 UTC_
 <!-- STATS:END -->
 
 ## Using the trained weights
