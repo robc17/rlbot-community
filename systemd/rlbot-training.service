@@ -1,0 +1,23 @@
+[Unit]
+Description=RLGym 1v1 PPO training (rlgym-learn)
+After=network.target
+
+[Service]
+Type=simple
+User=bud
+WorkingDirectory=/home/bud/rlbot-training
+
+# n_proc=40 + numactl --interleave=all: best config from benchmark.py on
+# this machine (11409 overall steps/sec), approved 2026-12-07.
+ExecStart=/usr/bin/numactl --interleave=all /home/bud/rlbot-training/venv/bin/python3 /home/bud/rlbot-training/train.py --n-proc 40 --resume latest --run-name rlbot-1v1
+
+# --resume latest makes restarts (crash or reboot) pick back up from the
+# most recent checkpoint instead of starting over.
+Restart=on-failure
+RestartSec=15
+
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

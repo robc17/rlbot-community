@@ -1,0 +1,15 @@
+[Unit]
+Description=RLBot distributed training server (learner)
+After=network.target
+
+[Service]
+Type=simple
+User=bud
+WorkingDirectory=/home/bud/rlbot-training/distributed
+Environment=OPENBLAS_NUM_THREADS=1
+ExecStart=/home/bud/rlbot-training/venv/bin/python3 -u server.py --port 8000 --device cpu --timesteps-per-iteration 500000 --save-every-ts 1000000
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

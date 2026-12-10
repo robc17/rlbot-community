@@ -33,6 +33,20 @@ It uses all available CPU cores by default. If you want to leave some headroom f
 - All connections are relayed anonymously through [playit.gg](https://playit.gg) — your machine never talks directly to anything we control, and your IP isn't visible to the project.
 - ⚠️ **Your `--name` is the only way your donated time gets credited.** Reuse the same name every time if you want your contributions to add up on the leaderboard. If you don't provide one, a random name is generated for you automatically.
 
+## Source code
+
+Everything that runs, on your machine and on the server, is in this repo:
+
+- [`distributed/worker.py`](distributed/worker.py) — the volunteer client, what the Docker image actually runs
+- [`distributed/Dockerfile`](distributed/Dockerfile) — builds `rlbot-worker:latest`, the exact image you pull above
+- [`distributed/server.py`](distributed/server.py) — the learner (PPO training server)
+- [`distributed/protocol.py`](distributed/protocol.py) — the wire format between worker and server
+- [`distributed/publish.py`](distributed/publish.py) — publishes the checkpoint release + rewrites the stats below, every 2 hours
+- [`rlbot_training/`](rlbot_training/) — the RL environment, reward shaping, and model architecture
+  - [`rewards.py`](rlbot_training/rewards.py), [`env_config.py`](rlbot_training/env_config.py), [`model.py`](rlbot_training/model.py), [`state_setters.py`](rlbot_training/state_setters.py), [`config_builder.py`](rlbot_training/config_builder.py), [`checkpoints.py`](rlbot_training/checkpoints.py)
+- [`train.py`](train.py), [`benchmark.py`](benchmark.py), [`smoke_test.py`](smoke_test.py), [`watch_checkpoint.py`](watch_checkpoint.py), [`export_checkpoint.py`](export_checkpoint.py) — training entrypoint and tooling
+- [`systemd/`](systemd/) — the service units running the server, local worker, and publish timer
+
 ## Stats
 
 <!-- STATS:START -->
@@ -57,4 +71,4 @@ import torch
 state_dict = torch.load("actor_critic.pt", weights_only=True)
 ```
 
-See `rlbot_training/model.py` in this repo for the exact network architecture (three 256-wide hidden layers, discrete action space) to reconstruct before loading the state dict into it.
+See [`rlbot_training/model.py`](rlbot_training/model.py) in this repo for the exact network architecture (three 256-wide hidden layers, discrete action space) to reconstruct before loading the state dict into it.

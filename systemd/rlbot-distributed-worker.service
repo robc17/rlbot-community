@@ -1,0 +1,18 @@
+[Unit]
+Description=RLBot distributed training worker (local -- contributor zero, runs the same Docker image volunteers do)
+After=network.target rlbot-distributed-server.service docker.service
+Wants=rlbot-distributed-server.service
+Requires=docker.service
+
+[Service]
+Type=simple
+User=bud
+ExecStartPre=-/usr/bin/docker rm -f rlbot-worker-local
+ExecStart=/usr/bin/docker run --rm --network host --name rlbot-worker-local \
+    rlbot-worker:latest --server localhost:8000 --name mc-server --processes 40
+ExecStop=/usr/bin/docker stop rlbot-worker-local
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

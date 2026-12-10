@@ -1,0 +1,9 @@
+[Unit]
+Description=Publish latest RLBot checkpoint + stats to GitHub
+After=network.target rlbot-distributed-server.service
+
+[Service]
+Type=oneshot
+User=bud
+WorkingDirectory=/home/bud/rlbot-training/distributed
+ExecStart=/home/bud/rlbot-training/venv/bin/python3 publish.py

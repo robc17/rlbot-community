@@ -1,0 +1,231 @@
+#!/usr/bin/env python3
+"""
+Volunteer worker client for the distributed RLBot training server.
+
+Deliberately does NOT depend on rlgym_learn/rlgym_learn_algos -- that
+package pulls in a compiled Rust IPC backend this worker never uses, which
+would bloat the Docker image contributors download. The actor forward pass
+is reimplemented directly in plain torch, matching
+rlgym_learn_algos.ppo.actor_critic.discrete_actor.DiscreteFF's architecture
+and state_dict key layout exactly (a "model.*"-prefixed nn.Sequential), so
+it can load the actor weights the server exports from the real ActorCritic
+with no conversion step.
+"""
+import argparse
+import multiprocessing as mp
+import os
+import socket
+import sys
+import time
+import uuid
+
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+# OPENBLAS_NUM_THREADS alone only constrains numpy/BLAS -- torch's own
+# intra-op thread pool defaults to one thread per core *per process*. With
+# --processes N spawning N independent processes that each also default to
+# a full-core-count thread pool, that's N*cores threads fighting over
+# `cores` logical CPUs: catastrophic oversubscription for a model this
+# tiny, where thread-pool overhead dwarfs the actual forward-pass compute.
+os.environ.setdefault("OMP_NUM_THREADS", "1")
+os.environ.setdefault("MKL_NUM_THREADS", "1")
+
+import numpy as np
+import requests
+import torch
+from torch import nn
+
+torch.set_num_threads(1)  # belt-and-suspenders on top of the env vars above
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import protocol
+from rlbot_training.env_config import build_env, probe_obs_action_sizes
+
+HIDDEN_LAYER_SIZES = (256, 256, 256)  # must match rlbot_training/model.py
+BATCH_TIMESTEPS = 2000  # flush a trajectory batch at least this often...
+BATCH_SECONDS = 60  # ...or this often, whichever comes first -- bounds staleness exposure
+POLL_RETRY_SECONDS = 5
+POST_RETRIES = 3
+
+
+class Actor(nn.Module):
+    def __init__(self, obs_size: int, action_size: int):
+        super().__init__()
+        layers = []
+        prev = obs_size
+        for size in HIDDEN_LAYER_SIZES:
+            layers += [nn.Linear(prev, size), nn.ReLU()]
+            prev = size
+        layers += [nn.Linear(prev, action_size), nn.Softmax(dim=-1)]
+        self.model = nn.Sequential(*layers)
+
+    @torch.no_grad()
+    def get_actions(self, obs_batch: torch.Tensor):
+        probs = self.model(obs_batch)
+        action = torch.multinomial(probs, 1, True)
+        log_prob = torch.log(probs).gather(-1, action)
+        return action, log_prob.squeeze(-1)
+
+
+def fetch_policy(session: requests.Session, server: str, actor: Actor) -> int:
+    resp = session.get(f"{server}/policy", timeout=15)
+    resp.raise_for_status()
+    snapshot = protocol.load_bytes(resp.content, expected_type=protocol.PolicySnapshot)
+    actor.load_state_dict(snapshot.actor_state_dict)
+    return snapshot.version
+
+
+def post_batch(session: requests.Session, server: str, batch: protocol.TrajectoryBatch) -> bool:
+    payload = protocol.dump_bytes(batch)
+    for attempt in range(POST_RETRIES):
+        try:
+            resp = session.post(f"{server}/trajectories", data=payload, timeout=30)
+        except requests.RequestException as e:
+            print(f"[worker] POST failed ({e}), retry {attempt + 1}/{POST_RETRIES}")
+            time.sleep(2**attempt)
+            continue
+        if resp.status_code == 200:
+            return True
+        print(f"[worker] server rejected batch: {resp.status_code} {resp.text}")
+        return False  # rejection (stale/invalid) -- retrying the same batch won't help
+    return False
+
+
+def fresh_buffers(agents):
+    return {a: {"obs": [], "actions": [], "log_probs": [], "rewards": []} for a in agents}
+
+
+def worker_loop(server: str, contributor_id: str, worker_idx: int):
+    obs_size, action_size = probe_obs_action_sizes()
+    actor = Actor(obs_size, action_size)
+    actor.eval()
+
+    # One Session per process, reused for every request -- plain
+    # requests.get/post each open a brand-new TCP connection and discard it,
+    # which is wasteful even locally and a full extra WAN round-trip for
+    # remote workers. Session keeps one connection alive across requests
+    # (paired with the server's HTTP/1.1 handler, which is what actually
+    # allows keep-alive instead of closing after every response).
+    session = requests.Session()
+
+    policy_version = None
+    while policy_version is None:
+        try:
+            policy_version = fetch_policy(session, server, actor)
+        except requests.RequestException as e:
+            print(f"[worker {worker_idx}] can't reach server yet ({e}), retrying...")
+            time.sleep(POLL_RETRY_SECONDS)
+
+    env = build_env()
+    obs_dict = env.reset()
+    agents = list(obs_dict.keys())
+    buffers = fresh_buffers(agents)
+    batch_start = time.time()
+    session_total = 0
+
+    while True:
+        obs_batch = torch.as_tensor(
+            np.asarray([obs_dict[a] for a in agents]), dtype=torch.float32
+        )
+        action, log_prob = actor.get_actions(obs_batch)
+        action_dict = {a: action[i].numpy() for i, a in enumerate(agents)}
+
+        for i, a in enumerate(agents):
+            buffers[a]["obs"].append(obs_dict[a])
+            buffers[a]["actions"].append(action_dict[a])
+            buffers[a]["log_probs"].append(log_prob[i].item())
+
+        next_obs_dict, reward_dict, terminated_dict, truncated_dict = env.step(action_dict)
+        for a in agents:
+            buffers[a]["rewards"].append(float(reward_dict[a]))
+
+        episode_done = all(terminated_dict.get(a) or truncated_dict.get(a) for a in agents)
+        natural_truncated = {a: truncated_dict.get(a, False) for a in agents}
+
+        n_steps = len(buffers[agents[0]]["obs"])
+        elapsed = time.time() - batch_start
+        should_flush = episode_done or n_steps >= BATCH_TIMESTEPS or elapsed >= BATCH_SECONDS
+
+        if should_flush:
+            trajectories = []
+            batch_timesteps = 0
+            for a in agents:
+                b = buffers[a]
+                batch_timesteps += len(b["obs"])
+                final_obs = next_obs_dict.get(a, obs_dict[a])
+                trajectories.append(
+                    protocol.RawTrajectory(
+                        agent_id=a,
+                        obs=torch.as_tensor(np.asarray(b["obs"]), dtype=torch.float32),
+                        actions=torch.as_tensor(np.asarray(b["actions"]), dtype=torch.int64),
+                        log_probs=torch.as_tensor(b["log_probs"], dtype=torch.float32),
+                        rewards=torch.as_tensor(b["rewards"], dtype=torch.float32),
+                        final_obs=torch.as_tensor(final_obs, dtype=torch.float32),
+                        # Any flush that isn't a genuine env episode end is,
+                        # by construction, a truncation -- GAE bootstraps
+                        # off final_val_pred either way, so this is safe.
+                        truncated=natural_truncated[a] if episode_done else True,
+                    )
+                )
+            batch = protocol.TrajectoryBatch(
+                policy_version=policy_version,
+                contributor_id=contributor_id,
+                timesteps=batch_timesteps,
+                trajectories=trajectories,
+            )
+            if post_batch(session, server, batch):
+                session_total += batch_timesteps
+                print(
+                    f"[worker {worker_idx}] contributed {batch_timesteps} steps "
+                    f"(session total {session_total})"
+                )
+
+            try:
+                policy_version = fetch_policy(session, server, actor)
+            except requests.RequestException as e:
+                print(f"[worker {worker_idx}] couldn't refresh policy ({e}), keeping current weights")
+
+            batch_start = time.time()
+
+        if episode_done:
+            obs_dict = env.reset()
+            agents = list(obs_dict.keys())
+            buffers = fresh_buffers(agents)
+        else:
+            obs_dict = next_obs_dict
+            if should_flush:
+                buffers = fresh_buffers(agents)
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--server", required=True, help="host:port of the distributed training server, no scheme")
+    p.add_argument("--name", default=None, help="display name for the leaderboard; defaults to hostname-<random>")
+    p.add_argument("--processes", type=int, default=os.cpu_count() or 1)
+    args = p.parse_args()
+
+    server_url = args.server if args.server.startswith("http") else f"http://{args.server}"
+    contributor_id = args.name or f"{socket.gethostname()}-{uuid.uuid4().hex[:6]}"
+
+    print(
+        f"Starting {args.processes} worker process(es), contributing as "
+        f"'{contributor_id}', server={server_url}"
+    )
+
+    procs = [
+        mp.Process(target=worker_loop, args=(server_url, contributor_id, i), daemon=True)
+        for i in range(args.processes)
+    ]
+    for proc in procs:
+        proc.start()
+
+    try:
+        for proc in procs:
+            proc.join()
+    except KeyboardInterrupt:
+        for proc in procs:
+            proc.terminate()
+
+
+if __name__ == "__main__":
+    main()

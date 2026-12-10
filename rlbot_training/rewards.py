@@ -1,0 +1,205 @@
+"""
+Reward functions for the 1v1 general-purpose bot, plus trick-shot-specific
+rewards reused from rlgym-tools for the (currently disabled) air dribble
+fine-tuning scenario.
+
+Every component going into CombinedReward is commented with what it pushes
+the agent to do, so weights can be retuned without having to re-derive the
+logic. Weights are in the scale of "fraction of a goal" (GoalReward=1 after
+its own internal weighting below), which is the convention used by most
+public RLGym bots -- it keeps all the shaping rewards small relative to
+actually scoring.
+"""
+from typing import Any, Dict, List
+
+import numpy as np
+from rlgym.api import AgentID, RewardFunction
+from rlgym.rocket_league.api import GameState
+from rlgym.rocket_league.common_values import (
+    BALL_MAX_SPEED,
+    BLUE_GOAL_BACK,
+    BLUE_TEAM,
+    CAR_MAX_SPEED,
+    ORANGE_GOAL_BACK,
+)
+from rlgym.rocket_league.reward_functions import (
+    CombinedReward,
+    GoalReward,
+    TouchReward,
+)
+from rlgym_tools.rocket_league.reward_functions.aerial_distance_reward import (
+    AerialDistanceReward,
+)
+from rlgym_tools.rocket_league.reward_functions.flip_reset_reward import (
+    FlipResetReward,
+)
+
+BLUE_GOAL_BACK_NP = np.array(BLUE_GOAL_BACK, dtype=np.float32)
+ORANGE_GOAL_BACK_NP = np.array(ORANGE_GOAL_BACK, dtype=np.float32)
+
+
+class VelocityBallToGoalReward(RewardFunction[AgentID, GameState, float]):
+    """
+    Rewards the ball moving toward the AGENT'S opponent's goal, scaled by how
+    fast it's moving (dot product of ball velocity with the unit vector from
+    ball to opponent's goal, normalized by the ball's max speed).
+
+    This is the main "did something useful happen to the ball" signal -- it
+    pays out continuously (not just on goals) so the agent gets a gradient
+    toward "push the ball net-ward" long before it is capable of scoring.
+    """
+
+    def reset(
+        self,
+        agents: List[AgentID],
+        initial_state: GameState,
+        shared_info: Dict[str, Any],
+    ) -> None:
+        pass
+
+    def get_rewards(
+        self,
+        agents: List[AgentID],
+        state: GameState,
+        is_terminated: Dict[AgentID, bool],
+        is_truncated: Dict[AgentID, bool],
+        shared_info: Dict[str, Any],
+    ) -> Dict[AgentID, float]:
+        rewards = {}
+        ball = state.ball
+        for agent in agents:
+            team = state.cars[agent].team_num
+            target = ORANGE_GOAL_BACK_NP if team == BLUE_TEAM else BLUE_GOAL_BACK_NP
+            ball_to_goal = target - ball.position
+            ball_to_goal = ball_to_goal / (np.linalg.norm(ball_to_goal) + 1e-8)
+            rewards[agent] = float(np.dot(ball_to_goal, ball.linear_velocity) / BALL_MAX_SPEED)
+        return rewards
+
+
+class VelocityPlayerToBallReward(RewardFunction[AgentID, GameState, float]):
+    """
+    Rewards the car moving toward the ball (dot product of car velocity with
+    the unit vector from car to ball, normalized by the car's max speed).
+
+    Without this, an agent that never touches the ball has no gradient
+    telling it to approach -- GoalReward/TouchReward are both zero for a car
+    sitting still across the field. This is the "go play the game" reward.
+    """
+
+    def reset(
+        self,
+        agents: List[AgentID],
+        initial_state: GameState,
+        shared_info: Dict[str, Any],
+    ) -> None:
+        pass
+
+    def get_rewards(
+        self,
+        agents: List[AgentID],
+        state: GameState,
+        is_terminated: Dict[AgentID, bool],
+        is_truncated: Dict[AgentID, bool],
+        shared_info: Dict[str, Any],
+    ) -> Dict[AgentID, float]:
+        rewards = {}
+        ball = state.ball
+        for agent in agents:
+            car = state.cars[agent].physics
+            car_to_ball = ball.position - car.position
+            car_to_ball = car_to_ball / (np.linalg.norm(car_to_ball) + 1e-8)
+            rewards[agent] = float(np.dot(car_to_ball, car.linear_velocity) / CAR_MAX_SPEED)
+        return rewards
+
+
+class FaceBallReward(RewardFunction[AgentID, GameState, float]):
+    """
+    Rewards the car facing the ball (cosine similarity between the car's
+    forward vector and the direction from car to ball). Range [-1, 1].
+
+    Cars can only accelerate forward and aim their hits along their forward
+    axis, so without this an agent can "approach" the ball while facing
+    sideways/backward and never learn to actually challenge it.
+    """
+
+    def reset(
+        self,
+        agents: List[AgentID],
+        initial_state: GameState,
+        shared_info: Dict[str, Any],
+    ) -> None:
+        pass
+
+    def get_rewards(
+        self,
+        agents: List[AgentID],
+        state: GameState,
+        is_terminated: Dict[AgentID, bool],
+        is_truncated: Dict[AgentID, bool],
+        shared_info: Dict[str, Any],
+    ) -> Dict[AgentID, float]:
+        rewards = {}
+        ball = state.ball
+        for agent in agents:
+            car = state.cars[agent].physics
+            car_to_ball = ball.position - car.position
+            car_to_ball = car_to_ball / (np.linalg.norm(car_to_ball) + 1e-8)
+            rewards[agent] = float(np.dot(car.forward, car_to_ball))
+        return rewards
+
+
+def build_reward_fn(trick_shot_mode: bool = False) -> CombinedReward:
+    """
+    Assembles the full weighted reward.
+
+    `trick_shot_mode=False` (default): general 1v1 soccer reward -- scoring
+    dominates, touching/approaching/facing the ball and advancing it toward
+    the opponent's goal are all shaped in at a much smaller scale.
+
+    `trick_shot_mode=True`: adds the air-dribble/flip-reset shaping on top of
+    the general reward, for fine-tuning a general checkpoint on aerial mechanics
+    (see state_setters.AIR_DRIBBLE_MUTATOR). The general-play components are
+    kept active (at reduced weight) so the agent doesn't forget how to play
+    normal soccer while it's being fine-tuned on trick shots.
+    """
+    components = [
+        # Scoring is the actual objective -- everything else exists only to
+        # get the agent to a place where it can learn this signal faster.
+        (GoalReward(), 10.0),
+        # EXPERIMENT (started 2026-12-09, bud): agent had converged on
+        # chasing/touching/facing the ball with no apparent interest in
+        # aiming toward the goal, despite ~900+ simulated-days of training
+        # by this point -- exactly the failure mode warned about above.
+        # Touch/approach/face were paying out reliably on every interaction
+        # regardless of direction, while VelocityBallToGoalReward (the only
+        # directional signal) was comparatively weak and noisy. Turned the
+        # "just touch it" terms down and the directional term up, per this
+        # file's own guidance (reweight, don't add new terms). If this
+        # overcorrects into a jumpy/aimless-but-less-ball-interactive agent,
+        # the previous weights were TouchReward=1.0,
+        # VelocityPlayerToBallReward=0.5, VelocityBallToGoalReward=1.0.
+        #
+        # Any touch, regardless of outcome. Cheap way to bootstrap "the ball
+        # is interactable" before the agent has learned real ball control.
+        (TouchReward(), 0.25 if not trick_shot_mode else 0.5),
+        (VelocityPlayerToBallReward(), 0.25 if not trick_shot_mode else 0.2),
+        (FaceBallReward(), 0.3 if not trick_shot_mode else 0.1),
+        (VelocityBallToGoalReward(), 2.5 if not trick_shot_mode else 0.3),
+    ]
+
+    if trick_shot_mode:
+        components.extend(
+            [
+                # Height/airtime-scaled reward for aerial touches and chained
+                # aerial touches -- this is the actual "learn to air dribble"
+                # signal. See rlgym_tools' AerialDistanceReward docstring.
+                (AerialDistanceReward(touch_height_weight=1.0, car_distance_weight=1.0,
+                                       ball_distance_weight=1.0), 2.0),
+                # Rewards getting a flip reset (wheels touch ball while airborne
+                # with no flip available) and then hitting the ball with the
+                # regained flip -- the core flip-reset mechanic.
+                (FlipResetReward(obtain_flip_weight=1.0, hit_ball_weight=1.0), 2.0),
+            ]
+        )
+
+    return CombinedReward(*components)
