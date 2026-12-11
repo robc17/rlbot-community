@@ -20,10 +20,13 @@ The latest version of the bot automatically released every couple of hours.
 -  ⚠️ If you're using Windows you have start docker from the start menu to get the service running before the next step.
 2. Open a terminal and run:
    ```
-   docker run --rm ghcr.io/robc17/rlbot-worker:latest --server rlbot.playit.plus:54664 --name YOUR_NAME
+   docker run --rm -it ghcr.io/robc17/rlbot-worker:latest --server rlbot.playit.plus:54664 --name YOUR_NAME
    ```
-   Replace `YOUR_NAME` with any nickname — it's how you'll show up on the leaderboard below.
-3. That's it. Leave it running as long as you like. Stop it any time with `Ctrl+C` or `docker stop`.
+   Replace `YOUR_NAME` with any nickname — it's how you'll show up on the leaderboard below. The
+   `-it` gives you a live status screen (steps contributed, throughput, connection health) with
+   `[P]` to pause and `[Q]` to quit.
+3. That's it. Leave it running as long as you like. Pause with `P` in that screen, or stop it
+   entirely any time with `Ctrl+C` or `docker stop`.
 
 It uses all available CPU cores by default. If you want to leave some headroom for other things you're doing, add `--processes N` with a smaller number.
 
