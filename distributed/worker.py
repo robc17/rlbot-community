@@ -14,9 +14,12 @@ with no conversion step.
 import argparse
 import multiprocessing as mp
 import os
+import select
 import socket
 import sys
+import termios
 import time
+import tty
 import uuid
 
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
@@ -46,6 +49,8 @@ BATCH_TIMESTEPS = 2000  # flush a trajectory batch at least this often...
 BATCH_SECONDS = 60  # ...or this often, whichever comes first -- bounds staleness exposure
 POLL_RETRY_SECONDS = 5
 POST_RETRIES = 3
+DASHBOARD_REFRESH_SECONDS = 1.0
+STALE_CONNECTION_SECONDS = 30  # no successful contribution in this long -> flagged in the dashboard
 
 
 class Actor(nn.Module):
@@ -75,18 +80,20 @@ def fetch_policy(session: requests.Session, server: str, actor: Actor) -> int:
     return snapshot.version
 
 
-def post_batch(session: requests.Session, server: str, batch: protocol.TrajectoryBatch) -> bool:
+def post_batch(session: requests.Session, server: str, batch: protocol.TrajectoryBatch, quiet: bool = False) -> bool:
     payload = protocol.dump_bytes(batch)
     for attempt in range(POST_RETRIES):
         try:
             resp = session.post(f"{server}/trajectories", data=payload, timeout=30)
         except requests.RequestException as e:
-            print(f"[worker] POST failed ({e}), retry {attempt + 1}/{POST_RETRIES}")
+            if not quiet:
+                print(f"[worker] POST failed ({e}), retry {attempt + 1}/{POST_RETRIES}")
             time.sleep(2**attempt)
             continue
         if resp.status_code == 200:
             return True
-        print(f"[worker] server rejected batch: {resp.status_code} {resp.text}")
+        if not quiet:
+            print(f"[worker] server rejected batch: {resp.status_code} {resp.text}")
         return False  # rejection (stale/invalid) -- retrying the same batch won't help
     return False
 
@@ -95,7 +102,25 @@ def fresh_buffers(agents):
     return {a: {"obs": [], "actions": [], "log_probs": [], "rewards": []} for a in agents}
 
 
-def worker_loop(server: str, contributor_id: str, worker_idx: int):
+def worker_loop(
+    server: str,
+    contributor_id: str,
+    worker_idx: int,
+    stats=None,
+    pause_event=None,
+    quiet: bool = False,
+):
+    # `stats`/`pause_event` are only set when main() is driving the live
+    # dashboard (interactive terminal); `quiet` mirrors that so this worker
+    # stops printing its own log lines and reports through `stats` instead
+    # -- otherwise the dashboard's screen redraws and N worker processes'
+    # print()s would race on the same stdout and garble each other.
+    def report(**fields):
+        if stats is not None:
+            current = dict(stats.get(worker_idx, {}))
+            current.update(fields)
+            stats[worker_idx] = current
+
     obs_size, action_size = probe_obs_action_sizes()
     actor = Actor(obs_size, action_size)
     actor.eval()
@@ -108,13 +133,17 @@ def worker_loop(server: str, contributor_id: str, worker_idx: int):
     # allows keep-alive instead of closing after every response).
     session = requests.Session()
 
+    report(status="connecting")
     policy_version = None
     while policy_version is None:
         try:
             policy_version = fetch_policy(session, server, actor)
         except requests.RequestException as e:
-            print(f"[worker {worker_idx}] can't reach server yet ({e}), retrying...")
+            if not quiet:
+                print(f"[worker {worker_idx}] can't reach server yet ({e}), retrying...")
             time.sleep(POLL_RETRY_SECONDS)
+
+    report(status="running", policy_version=policy_version)
 
     env = build_env()
     obs_dict = env.reset()
@@ -122,8 +151,15 @@ def worker_loop(server: str, contributor_id: str, worker_idx: int):
     buffers = fresh_buffers(agents)
     batch_start = time.time()
     session_total = 0
+    consecutive_failures = 0
 
     while True:
+        if pause_event is not None and pause_event.is_set():
+            report(status="paused")
+            time.sleep(0.5)
+            batch_start = time.time()  # don't count paused time against the next flush's BATCH_SECONDS
+            continue
+
         obs_batch = torch.as_tensor(
             np.asarray([obs_dict[a] for a in agents]), dtype=torch.float32
         )
@@ -173,17 +209,30 @@ def worker_loop(server: str, contributor_id: str, worker_idx: int):
                 timesteps=batch_timesteps,
                 trajectories=trajectories,
             )
-            if post_batch(session, server, batch):
+            if post_batch(session, server, batch, quiet=quiet):
                 session_total += batch_timesteps
-                print(
-                    f"[worker {worker_idx}] contributed {batch_timesteps} steps "
-                    f"(session total {session_total})"
+                consecutive_failures = 0
+                report(
+                    status="running",
+                    cumulative_steps=session_total,
+                    last_success_ts=time.time(),
+                    consecutive_failures=0,
                 )
+                if not quiet:
+                    print(
+                        f"[worker {worker_idx}] contributed {batch_timesteps} steps "
+                        f"(session total {session_total})"
+                    )
+            else:
+                consecutive_failures += 1
+                report(status="reconnecting", consecutive_failures=consecutive_failures)
 
             try:
                 policy_version = fetch_policy(session, server, actor)
+                report(policy_version=policy_version)
             except requests.RequestException as e:
-                print(f"[worker {worker_idx}] couldn't refresh policy ({e}), keeping current weights")
+                if not quiet:
+                    print(f"[worker {worker_idx}] couldn't refresh policy ({e}), keeping current weights")
 
             batch_start = time.time()
 
@@ -197,6 +246,107 @@ def worker_loop(server: str, contributor_id: str, worker_idx: int):
                 buffers = fresh_buffers(agents)
 
 
+def format_duration(seconds: float) -> str:
+    seconds = max(0, int(seconds))
+    hours, remainder = divmod(seconds, 3600)
+    minutes, secs = divmod(remainder, 60)
+    if hours:
+        return f"{hours}h {minutes}m"
+    if minutes:
+        return f"{minutes}m {secs}s"
+    return f"{secs}s"
+
+
+def run_dashboard(stats, pause_event, procs, contributor_id, server_url, n_processes, start_time):
+    """
+    Live status screen + [P]ause/[Q]uit keyboard control for an interactive
+    terminal. Pausing sets a shared Event that every worker subprocess
+    checks (see worker_loop) and idles on -- weights stay loaded and the
+    connection stays warm, it just stops stepping the env -- so resuming is
+    instant instead of re-handshaking with the server from scratch.
+    """
+    fd = sys.stdin.fileno()
+    old_settings = termios.tcgetattr(fd)
+    prev_total = 0
+    prev_tick = start_time
+    try:
+        tty.setcbreak(fd)
+        while True:
+            ready, _, _ = select.select([sys.stdin], [], [], DASHBOARD_REFRESH_SECONDS)
+            if ready:
+                ch = sys.stdin.read(1)
+                if ch in ("q", "Q"):
+                    break
+                if ch in ("p", "P"):
+                    if pause_event.is_set():
+                        pause_event.clear()
+                    else:
+                        pause_event.set()
+
+            now = time.time()
+            snapshot = dict(stats)
+            total_steps = sum(w.get("cumulative_steps", 0) for w in snapshot.values())
+            dt = now - prev_tick
+            steps_per_sec = (total_steps - prev_total) / dt if dt > 0 else 0.0
+            prev_total, prev_tick = total_steps, now
+
+            running = sum(1 for w in snapshot.values() if w.get("status") == "running")
+            paused = sum(1 for w in snapshot.values() if w.get("status") == "paused")
+            reconnecting = sum(1 for w in snapshot.values() if w.get("status") == "reconnecting")
+            connecting = n_processes - running - paused - reconnecting
+
+            policy_versions = [w["policy_version"] for w in snapshot.values() if w.get("policy_version") is not None]
+            policy_version = max(policy_versions) if policy_versions else "-"
+
+            successes = [w["last_success_ts"] for w in snapshot.values() if w.get("last_success_ts")]
+            if successes:
+                age = now - max(successes)
+                connection = (
+                    f"OK (last contribution {age:.0f}s ago)"
+                    if age < STALE_CONNECTION_SECONDS
+                    else f"STALE (no contribution in {age:.0f}s)"
+                )
+            else:
+                connection = "CONNECTING..."
+            total_failures = sum(w.get("consecutive_failures", 0) for w in snapshot.values())
+            if total_failures:
+                connection += f" -- {total_failures} workers retrying"
+
+            paused_now = pause_event.is_set()
+
+            lines = [
+                "RLBOT DISTRIBUTED TRAINING -- WORKER",
+                "",
+                f"CONTRIBUTING AS:     {contributor_id}",
+                f"SERVER:              {server_url}",
+                f"TIME IN SESSION:     {format_duration(now - start_time)}",
+                f"WORKERS DEPLOYED:    {n_processes} "
+                f"({running} running, {paused} paused, {reconnecting} reconnecting, {connecting} connecting)",
+                f"STEPS THIS SESSION:  {total_steps:,}",
+                f"THROUGHPUT:          {steps_per_sec:,.0f} steps/sec",
+                f"POLICY VERSION:      {policy_version}",
+                f"CONNECTION:          {connection}",
+                "",
+            ]
+            if paused_now:
+                lines.append("-- PAUSED --")
+                lines.append("")
+            lines.append("[P] TO RESUME" if paused_now else "[P] TO PAUSE")
+            lines.append("[Q] TO QUIT")
+
+            sys.stdout.write("\x1b[2J\x1b[H" + "\n".join(lines) + "\n")
+            sys.stdout.flush()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        termios.tcsetattr(fd, termios.TCSADRAIN, old_settings)
+        for proc in procs:
+            proc.terminate()
+        for proc in procs:
+            proc.join(timeout=5)
+        print("\nStopped.")
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--server", required=True, help="host:port of the distributed training server, no scheme")
@@ -207,24 +357,51 @@ def main():
     server_url = args.server if args.server.startswith("http") else f"http://{args.server}"
     contributor_id = args.name or f"{socket.gethostname()}-{uuid.uuid4().hex[:6]}"
 
+    # Needs BOTH: a tty to repaint in place, and stdin attached to read
+    # P/Q keystrokes (`docker run -it ...`, not just a bare `docker run`).
+    # If either is missing (piped/redirected output, `docker run -d`, mc-
+    # server's own detached instance), fall back to the plain log lines
+    # below -- that's what makes this change safe for non-interactive use.
+    use_dashboard = sys.stdin.isatty() and sys.stdout.isatty()
+
     print(
         f"Starting {args.processes} worker process(es), contributing as "
         f"'{contributor_id}', server={server_url}"
     )
 
+    manager = mp.Manager() if use_dashboard else None
+    stats = (
+        manager.dict({i: {"status": "starting"} for i in range(args.processes)})
+        if use_dashboard
+        else None
+    )
+    pause_event = mp.Event() if use_dashboard else None
+
+    if use_dashboard:
+        print("Interactive terminal detected -- switching to the live dashboard ([P] pause, [Q] quit)...")
+        time.sleep(1.5)
+
     procs = [
-        mp.Process(target=worker_loop, args=(server_url, contributor_id, i), daemon=True)
+        mp.Process(
+            target=worker_loop,
+            args=(server_url, contributor_id, i),
+            kwargs={"stats": stats, "pause_event": pause_event, "quiet": use_dashboard},
+            daemon=True,
+        )
         for i in range(args.processes)
     ]
     for proc in procs:
         proc.start()
 
-    try:
-        for proc in procs:
-            proc.join()
-    except KeyboardInterrupt:
-        for proc in procs:
-            proc.terminate()
+    if use_dashboard:
+        run_dashboard(stats, pause_event, procs, contributor_id, server_url, args.processes, time.time())
+    else:
+        try:
+            for proc in procs:
+                proc.join()
+        except KeyboardInterrupt:
+            for proc in procs:
+                proc.terminate()
 
 
 if __name__ == "__main__":
