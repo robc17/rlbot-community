@@ -165,26 +165,39 @@ def build_reward_fn(trick_shot_mode: bool = False) -> CombinedReward:
     components = [
         # Scoring is the actual objective -- everything else exists only to
         # get the agent to a place where it can learn this signal faster.
-        (GoalReward(), 10.0),
-        # EXPERIMENT (started 2026-12-09, bud): agent had converged on
-        # chasing/touching/facing the ball with no apparent interest in
-        # aiming toward the goal, despite ~900+ simulated-days of training
-        # by this point -- exactly the failure mode warned about above.
-        # Touch/approach/face were paying out reliably on every interaction
-        # regardless of direction, while VelocityBallToGoalReward (the only
-        # directional signal) was comparatively weak and noisy. Turned the
-        # "just touch it" terms down and the directional term up, per this
-        # file's own guidance (reweight, don't add new terms). If this
-        # overcorrects into a jumpy/aimless-but-less-ball-interactive agent,
-        # the previous weights were TouchReward=1.0,
-        # VelocityPlayerToBallReward=0.5, VelocityBallToGoalReward=1.0.
+        (GoalReward(), 20.0),
+        # FIX (2026-12-12, bud): the 2026-12-09 reweight above addressed the
+        # wrong thing. It rebalanced the dense terms *relative to each
+        # other* but never checked them against GoalReward's actual share
+        # of total episode return. Episodes run the full ~4500-tick/300s
+        # timeout almost every time (NoTouchTimeoutCondition basically never
+        # fires -- the agent is always near the ball), so these per-tick
+        # terms summed over a whole episode were landing around ~550-590,
+        # versus a one-time +/-10 for GoalReward -- goal reward was under
+        # 2% of total return. Confirmed behaviorally: bot finds the ball,
+        # stops in front of it (FaceBallReward needs zero velocity to pay
+        # out -- parking and staring maxes it out), bumps it around, and
+        # pushes it into corners indefinitely since actually scoring ends
+        # the episode and forfeits all the dense reward still to come.
+        # Watched the ball roll right past the goal with no reaction.
+        #
+        # Shrunk every dense term by ~50-100x (not just relative to each
+        # other) so a full episode's dense accrual lands around ~7-8 --
+        # comfortably under GoalReward, which was also raised 10->20 for
+        # extra headroom. Previous (2026-12-09) weights were
+        # TouchReward=0.25, VelocityPlayerToBallReward=0.25,
+        # FaceBallReward=0.3, VelocityBallToGoalReward=2.5 -- if this
+        # undershoots (agent stops engaging with the ball at all) those are
+        # the values to split the difference toward, not the original
+        # 1.0/0.5/0.3/1.0 set before that.
         #
         # Any touch, regardless of outcome. Cheap way to bootstrap "the ball
-        # is interactable" before the agent has learned real ball control.
-        (TouchReward(), 0.25 if not trick_shot_mode else 0.5),
-        (VelocityPlayerToBallReward(), 0.25 if not trick_shot_mode else 0.2),
-        (FaceBallReward(), 0.3 if not trick_shot_mode else 0.1),
-        (VelocityBallToGoalReward(), 2.5 if not trick_shot_mode else 0.3),
+        # is interactable" -- mostly vestigial at this point, the agent has
+        # had 10B+ steps to learn ball control, kept as a tiny residual.
+        (TouchReward(), 0.005 if not trick_shot_mode else 0.5),
+        (VelocityPlayerToBallReward(), 0.005 if not trick_shot_mode else 0.2),
+        (FaceBallReward(), 0.005 if not trick_shot_mode else 0.1),
+        (VelocityBallToGoalReward(), 0.03 if not trick_shot_mode else 0.3),
     ]
 
     if trick_shot_mode:
