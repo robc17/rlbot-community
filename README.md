@@ -20,7 +20,7 @@ The latest version of the bot automatically released every couple of hours.
 -  ⚠️ If you're using Windows you have start docker from the start menu to get the service running before the next step.
 2. Open a terminal and run:
    ```
-   docker run --rm -it ghcr.io/robc17/rlbot-worker:latest --server rlbot.playit.plus:54664 --name YOUR_NAME
+   docker run --rm -it --pull=always ghcr.io/robc17/rlbot-worker:latest --server rlbot.playit.plus:54664 --name YOUR_NAME
    ```
    Replace `YOUR_NAME` with any nickname — it's how you'll show up on the leaderboard below. The
    `-it` gives you a live status screen (steps contributed, throughput, connection health) with
