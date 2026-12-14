@@ -93,7 +93,7 @@ def build(checkpoint: str, output: str) -> str:
     with tempfile.TemporaryDirectory(prefix="rlbot-bot-build-") as tmp:
         pkg = os.path.join(tmp, PACKAGE_DIR_NAME)
         shutil.copytree(
-            BOT_SOURCE, pkg, ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "venv", "policy.npz", "policy.json")
+            BOT_SOURCE, pkg, ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "venv", "tests", "policy.npz", "policy.json")
         )
         src = os.path.join(pkg, "src")
         state_dict = export_weights(checkpoint, src)
