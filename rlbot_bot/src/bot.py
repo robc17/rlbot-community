@@ -1,5 +1,5 @@
 """
-RLBot v5 bridge for the rlbot-community PPO bot.
+RLBot v5 bridge for CSBot, the rlbot-community crowd-sourced PPO bot.
 
 Runs the trained policy in real Rocket League. Everything the model "sees"
 is built exactly the way it was during training:
@@ -19,7 +19,7 @@ The network is a plain MLP, so inference is done in numpy from policy.npz:
 no torch or rlgym-learn install needed.
 
 Run by RLBot via bot.toml; to run by hand against an already-started match:
-    RLBOT_AGENT_ID=rlbot-community/ppo-bot python bot.py
+    RLBOT_AGENT_ID=rlbot-community/csbot python bot.py
 """
 import json
 import os
@@ -47,11 +47,11 @@ HERE = Path(__file__).resolve().parent
 POLICY_FILE = HERE / "policy.npz"
 METADATA_FILE = HERE / "policy.json"
 
-# Set RLBOT_COMMUNITY_STOCHASTIC=1 to sample actions from the policy's
+# Set CSBOT_STOCHASTIC=1 to sample actions from the policy's
 # probabilities (as during training) instead of always taking the most likely
 # one. Sampling is a bit more varied/unpredictable; argmax is the usual
 # choice for playing.
-STOCHASTIC = os.environ.get("RLBOT_COMMUNITY_STOCHASTIC", "0") == "1"
+STOCHASTIC = os.environ.get("CSBOT_STOCHASTIC", "0") == "1"
 
 PLAYING_PHASES = (flat.MatchPhase.Kickoff, flat.MatchPhase.Active)
 
@@ -77,7 +77,7 @@ class OneVsOneView:
         return getattr(self._state, name)
 
 
-class CommunityBot(Bot):
+class CSBot(Bot):
     def initialize(self):
         self.policy = NumpyPolicy(POLICY_FILE)
         self.meta = json.loads(METADATA_FILE.read_text()) if METADATA_FILE.exists() else {}
@@ -225,4 +225,4 @@ class CommunityBot(Bot):
 
 
 if __name__ == "__main__":
-    CommunityBot("rlbot-community/ppo-bot").run(wants_ball_predictions=False)
+    CSBot("rlbot-community/csbot").run(wants_ball_predictions=False)

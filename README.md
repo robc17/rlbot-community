@@ -9,14 +9,15 @@ It's pretty simple. You run a small docker container (about 290M) that donates
 CPU time to train the bot. You can do so anonymously or supply a username and take
 credit for your contribution on the leaderboard below.
 
-The latest version of the bot automatically released every couple of hours.
+The latest version of the bot (CSBot) is automatically released every couple of hours.
 
 ## Play against it
 
-Every release includes **[`rlbot-community-bot.zip`](https://github.com/robc17/rlbot-community/releases/latest/download/rlbot-community-bot.zip)**,
-a ready-to-run [RLBot v5](https://wiki.rlbot.org/v5/) bot built from that release's checkpoint.
-You need Rocket League, the [RLBot v5 installer](https://github.com/RLBot/launcher/releases/tag/installer),
-and Python 3.11+. No GPU or ML libraries needed. Unzip it, then from inside the folder:
+Every release includes **[`CSBot.zip`](https://github.com/robc17/rlbot-community/releases/latest/download/CSBot.zip)**,
+a ready-to-run [RLBot v5](https://wiki.rlbot.org/v5/) bot (CSBot) built from that release's checkpoint.
+You need Rocket League, RLBotServer (Windows: the [RLBot v5 installer](https://github.com/RLBot/launcher/releases/tag/installer);
+Linux: see the README in the zip), and **Python 3.11–3.13** (not 3.14). No GPU or ML libraries needed.
+Unzip it, then from inside the folder:
 
 ```
 python -m venv venv
@@ -24,7 +25,7 @@ venv\Scripts\pip install -r requirements.txt     # Linux: venv/bin/pip ...
 venv\Scripts\python run.py                        # Linux: venv/bin/python run.py
 ```
 
-That starts a 1v1: you're blue, the bot is orange. Details are in the README inside the zip.
+That starts a 1v1: you're blue, CSBot is orange. Details are in the README inside the zip.
 
 ## If you are good at training these things and can give me tips I'm 'buddgaf' on discord.
 

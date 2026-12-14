@@ -28,7 +28,7 @@ REPO = "robc17/rlbot-community"
 DISTRIBUTED_SAVE_FOLDER = os.path.expanduser("~/rlbot-training/distributed_checkpoints")
 SERVER_URL = "http://localhost:8000"
 LEADERBOARD_SIZE = 10
-BOT_ZIP_NAME = "rlbot-community-bot.zip"
+BOT_ZIP_NAME = "CSBot.zip"
 RELEASE_NOTES = (
     "Auto-updated every couple hours by publish.py.\n\n"
     f"- **`{BOT_ZIP_NAME}`**: play against this checkpoint in real Rocket League with RLBot v5. "

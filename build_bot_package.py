@@ -32,7 +32,7 @@ from rlbot_training.model import HIDDEN_LAYER_SIZES, actor_critic_factory
 HERE = os.path.dirname(os.path.abspath(__file__))
 BOT_SOURCE = os.path.join(HERE, "rlbot_bot")
 DISTRIBUTED_SAVE_FOLDER = os.path.expanduser("~/rlbot-training/distributed_checkpoints")
-PACKAGE_DIR_NAME = "rlbot-community-bot"
+PACKAGE_DIR_NAME = "CSBot"
 OBS_SIZE = 92  # DefaultObs, zero_padding=1 (1v1): 52 + 20 * 2
 N_ACTIONS = 90  # LookupTableAction
 ACTOR_LINEAR_LAYERS = ("actor.model.0", "actor.model.2", "actor.model.4", "actor.model.6")
@@ -127,7 +127,7 @@ def build(checkpoint: str, output: str) -> str:
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("checkpoint", nargs="?", help="checkpoint dir (default: latest distributed checkpoint)")
-    p.add_argument("-o", "--output", default="rlbot-community-bot.zip")
+    p.add_argument("-o", "--output", default="CSBot.zip")
     args = p.parse_args()
     checkpoint = args.checkpoint or find_latest_checkpoint(DISTRIBUTED_SAVE_FOLDER)
     if checkpoint is None:

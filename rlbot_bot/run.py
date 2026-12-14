@@ -1,4 +1,4 @@
-"""Starts RLBot, Rocket League, and a 1v1 match against the bot (see rlbot.toml)."""
+"""Starts RLBot, Rocket League, and a 1v1 match against CSBot (see rlbot.toml)."""
 import sys
 
 if sys.version_info >= (3, 14):

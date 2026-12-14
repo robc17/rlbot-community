@@ -1,5 +1,5 @@
 #:schema https://rlbot.org/schemas/match.json
-# You (blue) vs the bot (orange), standard 5-minute 1v1 on DFH Stadium.
+# You (blue) vs CSBot (orange), standard 5-minute 1v1 on DFH Stadium.
 # Start it with `python run.py`, or open this file in the RLBot GUI.
 [rlbot]
 # "Steam", "Epic" (Windows only), "Custom" (+ launcher_arg = "legendary"/"heroic"), or "NoLaunch"

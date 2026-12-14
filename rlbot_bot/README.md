@@ -1,6 +1,6 @@
-# Play against the rlbot-community bot
+# Play against CSBot
 
-A 1v1 Rocket League bot trained from scratch with PPO on CPU time donated by
+CSBot is a 1v1 Rocket League bot trained from scratch with PPO on CPU time donated by
 the community. This folder is a ready-to-run [RLBot v5](https://wiki.rlbot.org/v5/)
 bot. `src/policy.npz` holds the trained weights from the checkpoint named in
 `src/policy.json`.
@@ -46,7 +46,7 @@ chmod +x RLBotServer
 ## Play
 
 - **Quickest:** `venv\Scripts\python run.py` (Windows) or `venv/bin/python run.py` (Linux).
-  This starts Rocket League and a 5-minute 1v1: you're blue, the bot is orange.
+  This starts Rocket League and a 5-minute 1v1: you are blue, CSBot is orange.
   Edit `rlbot.toml` to change the launcher, map, or teams. On Linux, `"Steam"` covers
   Proton; for the Epic version use `launcher = "Custom"` with `launcher_arg = "heroic"`
   or `"legendary"`. Run it from this folder so it finds `RLBotServer`.
@@ -58,7 +58,7 @@ For the best timing, cap Rocket League's frame rate at 120 or 240 FPS (not 360 o
 
 - It was trained 1v1 in an Octane and plays best that way. In 2v2 or 3v3 it still
   runs, but it only pays attention to itself and the nearest opponent.
-- Set the environment variable `RLBOT_COMMUNITY_STOCHASTIC=1` to make it sample
+- Set the environment variable `CSBOT_STOCHASTIC=1` to make it sample
   moves the way it did during training, rather than always taking its top choice.
   That makes it less predictable, and sometimes sillier.
 - It only knows standard soccer rules on a standard map. Mutators and other modes are untested.
