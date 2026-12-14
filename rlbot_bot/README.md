@@ -13,7 +13,8 @@ bot. `src/policy.npz` holds the trained weights from the checkpoint named in
     sets it up (the RLBot GUI is optional).
   - **Linux:** there's no installer. Download the server binary into this folder
     (see Setup below).
-- Python 3.11 or newer
+- Python 3.11, 3.12 or 3.13 (**not 3.14**: rlgym 2.0.1 crashes on import there).
+  If your system Python is 3.14, `uv venv --python 3.12 venv` gets you a working one.
 
 No GPU, torch, or RLGym training stack needed: the network runs in numpy.
 
