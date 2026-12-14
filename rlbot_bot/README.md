@@ -7,9 +7,12 @@ bot. `src/policy.npz` holds the trained weights from the checkpoint named in
 
 ## What you need
 
-- Rocket League (Steam or Epic)
-- [RLBot v5](https://github.com/RLBot/launcher/releases/tag/installer)
-  (the installer sets up RLBotServer; the RLBot GUI is optional)
+- Rocket League (Steam or Epic; on Linux via Steam Proton, Heroic, or Legendary)
+- RLBotServer from RLBot v5:
+  - **Windows:** the [RLBot v5 installer](https://github.com/RLBot/launcher/releases/tag/installer)
+    sets it up (the RLBot GUI is optional).
+  - **Linux:** there's no installer. Download the server binary into this folder
+    (see Setup below).
 - Python 3.11 or newer
 
 No GPU, torch, or RLGym training stack needed: the network runs in numpy.
@@ -30,13 +33,22 @@ Linux:
 venv/bin/pip install -r requirements.txt
 ```
 
+Linux only: `run.py` looks for RLBotServer in the folder you run it from, so put
+the native Linux binary here (core v5.0.1 matches the pinned `rlbot` version):
+```
+curl -LO https://github.com/RLBot/core/releases/download/v5.0.1/RLBotServer
+chmod +x RLBotServer
+```
+
 `src/bot.toml` expects the venv to be called `venv` and sit right here, next to `src/`.
 
 ## Play
 
 - **Quickest:** `venv\Scripts\python run.py` (Windows) or `venv/bin/python run.py` (Linux).
   This starts Rocket League and a 5-minute 1v1: you're blue, the bot is orange.
-  Edit `rlbot.toml` to change the launcher (Steam/Epic/Heroic/Legendary), map, or teams.
+  Edit `rlbot.toml` to change the launcher, map, or teams. On Linux, `"Steam"` covers
+  Proton; for the Epic version use `launcher = "Custom"` with `launcher_arg = "heroic"`
+  or `"legendary"`. Run it from this folder so it finds `RLBotServer`.
 - **RLBot GUI:** add this folder (or `src/bot.toml`) and pick the bot like any other.
 
 For the best timing, cap Rocket League's frame rate at 120 or 240 FPS (not 360 or uncapped).
