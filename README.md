@@ -9,23 +9,28 @@ It's pretty simple. You run a small docker container (about 290M) that donates
 CPU time to train the bot. You can do so anonymously or supply a username and take
 credit for your contribution on the leaderboard below.
 
-The latest version of the bot (CSBot) is automatically released every couple of hours.
+The latest version of the bot (CSBot) is automatically released every 2 hours.
 
 ## Play against it
 
 Every release includes **[`CSBot.zip`](https://github.com/robc17/rlbot-community/releases/latest/download/CSBot.zip)**,
-a ready-to-run [RLBot v5](https://wiki.rlbot.org/v5/) bot (CSBot) built from that release's checkpoint.
-You need Rocket League, RLBotServer (Windows: the [RLBot v5 installer](https://github.com/RLBot/launcher/releases/tag/installer);
-Linux: see the README in the zip), and **Python 3.11–3.13** (not 3.14). No GPU or ML libraries needed.
-Unzip it, then from inside the folder:
+a ready-to-run [RLBot v5](https://wiki.rlbot.org/v5/) bot built from that release's checkpoint.
+No GPU or ML libraries needed. You need:
+
+- Rocket League
+- RLBotServer: on Windows, the [RLBot v5 installer](https://github.com/RLBot/launcher/releases/tag/installer)
+  sets it up; on Linux, you download it into the bot folder (one command, in the zip's README)
+- **Python 3.11, 3.12 or 3.13.** Not 3.14: a library the bot depends on doesn't work on it yet.
+
+Unzip it and follow the README inside, which covers Windows and Linux. In short, on Windows:
 
 ```
-python -m venv venv
-venv\Scripts\pip install -r requirements.txt     # Linux: venv/bin/pip ...
-venv\Scripts\python run.py                        # Linux: venv/bin/python run.py
+py -3.12 -m venv venv
+venv\Scripts\pip install -r requirements.txt
+venv\Scripts\python run.py
 ```
 
-That starts a 1v1: you're blue, CSBot is orange. Details are in the README inside the zip.
+That starts a 1v1: you're blue, CSBot is orange.
 
 ## If you are good at training these things and can give me tips I'm 'buddgaf' on discord.
 
@@ -33,7 +38,7 @@ That starts a 1v1: you're blue, CSBot is orange. Details are in the README insid
 ## How to contribute your CPU
 
 1. Install [Docker Desktop](https://www.docker.com/products/docker-desktop/) (Windows, Mac, or Linux — one installer, nothing to configure).
--  ⚠️ If you're using Windows you have start docker from the start menu to get the service running before the next step.
+-  ⚠️ On Windows, start Docker Desktop from the Start menu first, so the Docker service is running before the next step.
 2. Open a terminal and run:
    ```
    docker run --rm -it --pull=always ghcr.io/robc17/rlbot-worker:latest --server rlbot.playit.plus:54664 --name YOUR_NAME

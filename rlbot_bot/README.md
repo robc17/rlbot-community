@@ -13,35 +13,45 @@ bot. `src/policy.npz` holds the trained weights from the checkpoint named in
     sets it up (the RLBot GUI is optional).
   - **Linux:** there's no installer. Download the server binary into this folder
     (see Setup below).
-- Python 3.11, 3.12 or 3.13 (**not 3.14**: rlgym 2.0.1 crashes on import there).
-  If your system Python is 3.14, `uv venv --python 3.12 venv` gets you a working one.
+- Python 3.11, 3.12 or 3.13. **Not 3.14**: rlgym 2.0.1, which the bot needs,
+  crashes on import there. Check with `python --version` (Windows) or `python3 --version` (Linux).
 
 No GPU, torch, or RLGym training stack needed: the network runs in numpy.
 
 ## Setup (once)
 
-From inside this folder (the one with `requirements.txt`):
+Open a terminal in this folder (the one with `requirements.txt`).
 
+**Windows.** `py -3.12` uses Python 3.12 even if you also have 3.14 installed; change
+it to `py -3.11` or `py -3.13` to match the version you have. If you have no 3.11-3.13,
+install 3.12 from [python.org](https://www.python.org/downloads/) first.
 ```
-python -m venv venv
-```
-Windows:
-```
+py -3.12 -m venv venv
 venv\Scripts\pip install -r requirements.txt
 ```
-Linux:
+
+**Linux**, if `python3 --version` says 3.11-3.13:
 ```
+python3 -m venv venv
 venv/bin/pip install -r requirements.txt
 ```
+If it says 3.14 (or you don't have a suitable Python), use [uv](https://docs.astral.sh/uv/),
+which downloads Python 3.12 for you. A uv venv has no `pip` of its own, so install with `uv pip`:
+```
+curl -LsSf https://astral.sh/uv/install.sh | sh     # only if `uv --version` fails
+uv venv --python 3.12 venv
+uv pip install -p venv -r requirements.txt
+```
 
-Linux only: `run.py` looks for RLBotServer in the folder you run it from, so put
-the native Linux binary here (core v5.0.1 matches the pinned `rlbot` version):
+**Linux also needs RLBotServer** in this folder: there's no installer, and `run.py`
+looks for it in the folder you run from. Core v5.0.1 matches the pinned `rlbot` version:
 ```
 curl -LO https://github.com/RLBot/core/releases/download/v5.0.1/RLBotServer
 chmod +x RLBotServer
 ```
 
 `src/bot.toml` expects the venv to be called `venv` and sit right here, next to `src/`.
+If you ever need to redo the setup, delete the `venv` folder and start again.
 
 ## Play
 
