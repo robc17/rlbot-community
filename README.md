@@ -11,6 +11,21 @@ credit for your contribution on the leaderboard below.
 
 The latest version of the bot automatically released every couple of hours.
 
+## Play against it
+
+Every release includes **[`rlbot-community-bot.zip`](https://github.com/robc17/rlbot-community/releases/latest/download/rlbot-community-bot.zip)**,
+a ready-to-run [RLBot v5](https://wiki.rlbot.org/v5/) bot built from that release's checkpoint.
+You need Rocket League, the [RLBot v5 installer](https://github.com/RLBot/launcher/releases/tag/installer),
+and Python 3.11+. No GPU or ML libraries needed. Unzip it, then from inside the folder:
+
+```
+python -m venv venv
+venv\Scripts\pip install -r requirements.txt     # Linux: venv/bin/pip ...
+venv\Scripts\python run.py                        # Linux: venv/bin/python run.py
+```
+
+That starts a 1v1: you're blue, the bot is orange. Details are in the README inside the zip.
+
 ## If you are good at training these things and can give me tips I'm 'buddgaf' on discord.
 
 
@@ -44,9 +59,10 @@ Everything that runs, on your machine and on the server, is in this repo:
 - [`distributed/Dockerfile`](distributed/Dockerfile) — builds `rlbot-worker:latest`, the exact image you pull above
 - [`distributed/server.py`](distributed/server.py) — the learner (PPO training server)
 - [`distributed/protocol.py`](distributed/protocol.py) — the wire format between worker and server
-- [`distributed/publish.py`](distributed/publish.py) — publishes the checkpoint release + rewrites the stats below, every 2 hours
+- [`distributed/publish.py`](distributed/publish.py) — publishes the checkpoint release (weights + playable bot) and rewrites the stats below, every 2 hours
 - [`rlbot_training/`](rlbot_training/) — the RL environment, reward shaping, and model architecture
   - [`rewards.py`](rlbot_training/rewards.py), [`env_config.py`](rlbot_training/env_config.py), [`model.py`](rlbot_training/model.py), [`state_setters.py`](rlbot_training/state_setters.py), [`config_builder.py`](rlbot_training/config_builder.py), [`checkpoints.py`](rlbot_training/checkpoints.py)
+- [`rlbot_bot/`](rlbot_bot/) — the RLBot v5 bot in the release zip; [`build_bot_package.py`](build_bot_package.py) builds it from a checkpoint
 - [`train.py`](train.py), [`benchmark.py`](benchmark.py), [`smoke_test.py`](smoke_test.py), [`watch_checkpoint.py`](watch_checkpoint.py), [`export_checkpoint.py`](export_checkpoint.py) — training entrypoint and tooling
 - [`systemd/`](systemd/) — the service units running the server, local worker, and publish timer
 

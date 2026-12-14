@@ -1,0 +1,6 @@
+# Versions tested together; rlbot must match your RLBot core (v5.0.x uses 2.0.0b58).
+rlbot==2.0.0b58
+rlgym_compat==2.3.6
+rlgym==2.0.1
+rlgym-rocket-league==2.0.1
+numpy>=1.24,<3

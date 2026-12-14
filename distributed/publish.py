@@ -14,17 +14,28 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
+import traceback
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import requests
 
+from build_bot_package import build as build_bot_package
 from rlbot_training.checkpoints import find_latest_checkpoint
 
 REPO = "robc17/rlbot-community"
 DISTRIBUTED_SAVE_FOLDER = os.path.expanduser("~/rlbot-training/distributed_checkpoints")
 SERVER_URL = "http://localhost:8000"
 LEADERBOARD_SIZE = 10
+BOT_ZIP_NAME = "rlbot-community-bot.zip"
+RELEASE_NOTES = (
+    "Auto-updated every couple hours by publish.py.\n\n"
+    f"- **`{BOT_ZIP_NAME}`**: play against this checkpoint in real Rocket League with RLBot v5. "
+    "Unzip it and follow the README inside.\n"
+    "- **`actor_critic.pt`**: raw training weights (actor + critic) for this checkpoint. "
+    "See the repo README for how to load it."
+)
 
 YEAR = 365.25 * 86400
 MONTH = 30 * 86400
@@ -118,12 +129,21 @@ def publish_checkpoint():
     # /releases/latest/download/<file> URL always follows that -- it's not
     # tied to a literal tag named "latest" -- so this is a drop-in change.
     tag = f"checkpoint-{time.strftime('%Y%m%d-%H%M%S', time.gmtime())}"
-    gh(
-        "release", "create", tag, weights_path, "-R", REPO,
-        "--title", "Latest bot checkpoint",
-        "--notes", "Auto-updated every couple hours by publish.py. See the README for how to load this.",
-    )
-    print(f"Published checkpoint from {checkpoint_dir} as release {tag}")
+    with tempfile.TemporaryDirectory(prefix="rlbot-publish-") as tmp:
+        assets = [weights_path]
+        # The playable RLBot v5 bot built from this same checkpoint. A failed
+        # bot build must never block the checkpoint itself from publishing.
+        try:
+            assets.append(build_bot_package(checkpoint_dir, os.path.join(tmp, BOT_ZIP_NAME)))
+        except Exception:
+            traceback.print_exc()
+            print("Bot package build failed; publishing the checkpoint without it")
+        gh(
+            "release", "create", tag, *assets, "-R", REPO,
+            "--title", "Latest bot checkpoint",
+            "--notes", RELEASE_NOTES,
+        )
+    print(f"Published checkpoint from {checkpoint_dir} as release {tag} ({len(assets)} assets)")
     prune_old_releases()
 
 
@@ -136,7 +156,7 @@ def prune_old_releases(keep=3):
 
 
 def main():
-    stats = requests.get(f"{SERVER_URL}/stats", timeout=15).json()
+    stats = requests.get(f"{SERVER_URL}/stats", timeout=90).json()
     update_readme(render_stats_section(stats))
     publish_checkpoint()
 

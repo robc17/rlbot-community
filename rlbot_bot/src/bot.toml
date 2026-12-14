@@ -1,0 +1,21 @@
+#:schema https://rlbot.org/schemas/agent.json
+[settings]
+name = "Community PPO Bot"
+loadout_file = "loadout.toml"
+root_dir = ""
+# Assumes a venv one folder up (see README). Change these if your Python lives elsewhere.
+run_command = "..\\venv\\Scripts\\python bot.py"
+run_command_linux = "../venv/bin/python bot.py"
+agent_id = "rlbot-community/ppo-bot"
+logo_file = ""
+
+[details]
+description = """
+A 1v1 bot trained from scratch with PPO in RocketSim, on CPU time donated
+by the community. Policy weights are refreshed every few hours.
+"""
+fun_fact = "Has played tens of years of simulated Rocket League, almost none of it against a human."
+source_link = "https://github.com/robc17/rlbot-community"
+developer = "rlbot-community"
+language = "Python"
+tags = ["1v1"]

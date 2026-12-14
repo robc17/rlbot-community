@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
 """
+SUPERSEDED for playing in real Rocket League: use build_bot_package.py, which
+builds a ready-to-run RLBot v5 bot (rlbot_bot/) from a checkpoint and is
+attached to every GitHub checkpoint release. The notes below predate it.
+
 Exports a checkpoint's actor weights into a single self-contained file you
 can copy to your Windows PC to run the bot in real Rocket League via RLBot.
 This does NOT build a runnable RLBot bot for you -- see EXPORT_INSTRUCTIONS
