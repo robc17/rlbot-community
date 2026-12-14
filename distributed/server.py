@@ -190,11 +190,23 @@ class DistributedLearner:
         self.timesteps_per_iteration = timesteps_per_iteration
         self.save_every_ts = save_every_ts
 
-        # Guards counters/state read from HTTP handler threads (version,
-        # cumulative_timesteps, actor state_dict snapshot for GET /policy).
-        # Plain PyTorch tensor reads/writes only -- safe across threads as
-        # long as they're serialized.
+        # Guards only the actual learner.learn() call (see _learn_step) --
+        # NOT held by any HTTP reader. Previously this single lock also
+        # guarded /stats and /policy reads, so both blocked for the full
+        # duration of every learn() call; on CPU that's 15-90s+, which
+        # cascaded into request timeouts/BrokenPipeErrors under load
+        # (2026-12-09, 2026-12-10). Readers use self.state_lock + a
+        # published snapshot instead (below) and never wait on this one.
         self.lock = threading.Lock()
+
+        # Guards the fast, frequently-read bookkeeping fields -- version,
+        # cumulative_timesteps, and a CPU-cloned copy of the actor
+        # state_dict published right after each learn() call completes.
+        # GET /policy, GET /stats, and POST /trajectories' staleness check
+        # only ever take this lock, never self.lock, so a slow or hung
+        # learn() call can no longer block them.
+        self.state_lock = threading.Lock()
+        self.published_actor_state: dict | None = None
 
         # rlgym_learn_algos' Rust-backed GAETrajectoryProcessor is
         # thread-pinned ("unsendable" in pyo3 terms): touching it from any
@@ -223,7 +235,6 @@ class DistributedLearner:
         # this check, every restart would silently reseed from the frozen
         # pre-cutover checkpoint and discard all distributed-run progress.
         seed_checkpoint = find_latest_checkpoint(DISTRIBUTED_SAVE_FOLDER)
-        resuming_own_run = seed_checkpoint is not None
         if seed_checkpoint is None:
             seed_checkpoint = find_latest_checkpoint(EXISTING_CHECKPOINT_SAVE_FOLDER)
             if seed_checkpoint is None:
@@ -253,6 +264,9 @@ class DistributedLearner:
                 checkpoint_load_folder=os.path.join(seed_checkpoint, "ppo_learner"),
             )
         )
+        self.published_actor_state = {
+            k: v.detach().cpu().clone() for k, v in self.learner.actor_critic.actor.state_dict().items()
+        }
 
         self.trajectory_processor = GAETrajectoryProcessor()
         self.experience_buffer = NumpyExperienceBuffer(self.trajectory_processor)
@@ -280,23 +294,20 @@ class DistributedLearner:
                 checkpoint_load_folder=checkpoint_load_folder,
             )
 
-        # Bootstrap case: start with a fresh buffer, not the old run's.
-        experience_checkpoint_folder = (
-            os.path.join(seed_checkpoint, "experience_buffer") if resuming_own_run else None
-        )
-        try:
-            self.experience_buffer.load(make_experience_buffer_config(experience_checkpoint_folder))
-        except Exception as e:
-            # A restart racing a periodic save can leave experience_buffer.zip
-            # truncated (plain SIGTERM doesn't run Python's finally blocks,
-            # so an in-progress checkpoint write can get cut off mid-file).
-            # The actor_critic.pt weights load via a completely separate,
-            # already-succeeded path above -- losing the cached replay
-            # buffer just means it refills from fresh incoming trajectories
-            # over the next iteration or two, not a reason to crash the
-            # whole learner.
-            print(f"Failed to load experience buffer checkpoint ({e}), starting with a fresh buffer instead")
-            self.experience_buffer.load(make_experience_buffer_config(None))
+        # Deliberately never persisted/reloaded across restarts (see
+        # save_checkpoint() below) -- a bug in rlgym_learn_algos'
+        # submit_experience() (updates the plain-Python agent_ids/
+        # observations/actions lists before the tensor TensorCircularBuffers,
+        # so any mid-call exception desyncs them) repeatedly corrupted this
+        # buffer in production (2026-12-10), and once corrupted/oversized it
+        # eventually hung the entire process -- including the HTTP server,
+        # since the hang holds the GIL -- rather than crashing, requiring a
+        # physical power-cycle to recover. The buffer is pure replay cache
+        # (not model weights, which load via a completely separate path
+        # above) and already self-heals within 1-2 iterations of fresh
+        # trajectories, so it's not worth the risk of ever reloading a
+        # stale one.
+        self.experience_buffer.load(make_experience_buffer_config(None))
 
         # Fixed (not re-timestamped per process start) so find_latest_checkpoint
         # above can locate this run's checkpoints again on the next restart --
@@ -314,7 +325,7 @@ class DistributedLearner:
 
     def full_stats(self) -> dict:
         stats = self.stats.snapshot()
-        with self.lock:
+        with self.state_lock:
             cumulative_timesteps = self.cumulative_timesteps
         wall_clock_seconds = (
             time.time() - self.training_start_time if self.training_start_time is not None else None
@@ -330,12 +341,11 @@ class DistributedLearner:
         return stats
 
     def current_snapshot(self) -> protocol.PolicySnapshot:
-        with self.lock:
-            actor_state = {
-                k: v.detach().cpu().clone() for k, v in self.learner.actor_critic.actor.state_dict().items()
-            }
-            version = self.version
-        return protocol.PolicySnapshot(version=version, actor_state_dict=actor_state)
+        # published_actor_state is replaced wholesale (never mutated in
+        # place) each time _learn_step publishes a new one, so handing out
+        # the same dict reference across concurrent requests is safe.
+        with self.state_lock:
+            return protocol.PolicySnapshot(version=self.version, actor_state_dict=self.published_actor_state)
 
     def validate_batch(self, batch: protocol.TrajectoryBatch) -> str | None:
         obs_size = self.obs_space[1]
@@ -360,7 +370,7 @@ class DistributedLearner:
     def enqueue_batch(self, batch: protocol.TrajectoryBatch) -> tuple[bool, str]:
         """Called from HTTP handler threads. Only validation, no Rust-backed
         objects touched -- see the comment on self.incoming above."""
-        with self.lock:
+        with self.state_lock:
             staleness = self.version - batch.policy_version
         if staleness > MAX_STALE_VERSIONS:
             return False, f"stale: batch is {staleness} versions behind (max {MAX_STALE_VERSIONS})"
@@ -435,13 +445,16 @@ class DistributedLearner:
         self._update_value_predictions(trajectories)
         trajectory_processor_data = self.experience_buffer.submit_experience(trajectories)
         # Locked specifically because this mutates actor_critic's
-        # parameters in place -- GET /policy's current_snapshot() reads
-        # those same tensors from an HTTP handler thread and must not see
-        # a torn read mid-update.
+        # parameters in place -- no reader thread touches those tensors
+        # directly anymore (see self.state_lock/published_actor_state), so
+        # this lock only ever has one writer and zero readers waiting on it.
         with self.lock:
             ppo_data = self.learner.learn(self.experience_buffer)
 
-        with self.lock:
+        published_actor_state = {
+            k: v.detach().cpu().clone() for k, v in self.learner.actor_critic.actor.state_dict().items()
+        }
+        with self.state_lock:
             self.cumulative_timesteps += timesteps
             self.ts_since_last_save += timesteps
             self.version += 1
@@ -450,20 +463,24 @@ class DistributedLearner:
             should_save = self.ts_since_last_save >= self.save_every_ts
             if should_save:
                 self.ts_since_last_save = 0
+            self.published_actor_state = published_actor_state
 
         print(
             f"[iter v{version}] +{timesteps} ts (cumulative {cumulative}) "
             f"entropy={ppo_data.actor_entropy:.4f} kl={ppo_data.kl_divergence:.5f} "
-            f"avg_return={trajectory_processor_data.average_undiscounted_episodic_return:.2f}"
+            f"avg_return={trajectory_processor_data.average_undiscounted_episodic_return:.2f} "
+            f"avg_reward_per_tick={trajectory_processor_data.average_reward:.5f}"
         )
 
         if should_save:
             self.save_checkpoint()
 
     def save_checkpoint(self):
+        # Only the actor/critic weights are persisted -- the experience
+        # buffer is intentionally never checkpointed, see the comment in
+        # __init__ above.
         checkpoint_dir = os.path.join(self.run_dir, str(time.time_ns()))
         self.learner.save_checkpoint(os.path.join(checkpoint_dir, "ppo_learner"))
-        self.experience_buffer.save_checkpoint(os.path.join(checkpoint_dir, "experience_buffer"))
         print(f"Saved checkpoint: {checkpoint_dir}")
         self._prune_old_checkpoints()
 
@@ -528,6 +545,20 @@ def make_handler(state: DistributedLearner):
     return Handler
 
 
+class QuietThreadingHTTPServer(ThreadingHTTPServer):
+    """Workers routinely disconnect mid-response (WAN jitter, container
+    restarts) -- that's a BrokenPipeError/ConnectionResetError while
+    writing a reply nobody's left to read, not a bug worth a traceback in
+    the logs. Only those two get swallowed; anything else still prints
+    normally so real errors aren't hidden."""
+
+    def handle_error(self, request, client_address):
+        exc = sys.exc_info()[1]
+        if isinstance(exc, (BrokenPipeError, ConnectionResetError)):
+            return
+        super().handle_error(request, client_address)
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--port", type=int, default=8000)
@@ -540,7 +571,7 @@ def main():
     # must stay on this same thread (see DistributedLearner.incoming).
     state = DistributedLearner(args.device, args.timesteps_per_iteration, args.save_every_ts)
 
-    server = ThreadingHTTPServer(("0.0.0.0", args.port), make_handler(state))
+    server = QuietThreadingHTTPServer(("0.0.0.0", args.port), make_handler(state))
     server_thread = threading.Thread(target=server.serve_forever, daemon=True)
     server_thread.start()
     print(f"Listening on 0.0.0.0:{args.port}")

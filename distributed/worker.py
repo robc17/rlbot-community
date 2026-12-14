@@ -14,6 +14,7 @@ with no conversion step.
 import argparse
 import multiprocessing as mp
 import os
+import random
 import select
 import socket
 import sys
@@ -21,6 +22,7 @@ import termios
 import time
 import tty
 import uuid
+from collections import deque
 
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 # OPENBLAS_NUM_THREADS alone only constrains numpy/BLAS -- torch's own
@@ -52,63 +54,21 @@ POST_RETRIES = 3
 DASHBOARD_REFRESH_SECONDS = 1.0
 STALE_CONNECTION_SECONDS = 30  # no successful contribution in this long -> flagged in the dashboard
 
-ASCII_BANNER = [
-    "  /$$$$$$   /$$$$$$  /$$$$$$$   /$$$$$$  /$$$$$$$$",
-    " /$$__  $$ /$$__  $$| $$__  $$ /$$__  $$|__  $$__/",
-    "| $$  \\__/| $$  \\__/| $$  \\ $$| $$  \\ $$   | $$   ",
-    "| $$      |  $$$$$$ | $$$$$$$ | $$  | $$   | $$   ",
-    "| $$       \\____  $$| $$__  $$| $$  | $$   | $$   ",
-    "| $$    $$ /$$  \\ $$| $$  \\ $$| $$  | $$   | $$   ",
-    "|  $$$$$$/|  $$$$$$/| $$$$$$$/|  $$$$$$/   | $$   ",
-    " \\______/  \\______/ |_______/  \\______/    |__/   ",
-]
+# Static, pre-colored ASCII logo -- kept in its own file (not inlined here)
+# so it can be swapped out without touching worker.py.
+LOGO_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "logo")
+with open(LOGO_PATH, encoding="utf-8") as _f:
+    LOGO_LINES = _f.read().splitlines()
 
-# 24-bit-color banner styling. Rotates through palettes while the worker
-# runs (purely cosmetic -- "bright" colors the solid $ strokes, "mid" the
-# thinner /\_| structural strokes) so long training sessions aren't stuck
-# looking at the same color forever.
-PALETTES = {
-    "cyan":   {"bright": (85, 255, 255),  "mid": (0, 170, 170)},
-    "green":  {"bright": (100, 255, 120), "mid": (0, 170, 65)},
-    "red":    {"bright": (255, 105, 105), "mid": (190, 35, 35)},
-    "purple": {"bright": (210, 125, 255), "mid": (135, 45, 190)},
-    "orange": {"bright": (255, 185, 100), "mid": (195, 100, 20)},
-    "blue":   {"bright": (100, 180, 255), "mid": (25, 105, 200)},
-    "pink":   {"bright": (255, 125, 195), "mid": (195, 55, 130)},
-    "gold":   {"bright": (255, 220, 100), "mid": (190, 140, 20)},
-}
-PALETTE_ORDER = list(PALETTES)
-PALETTE_HOLD_SECONDS = 180  # spend a few minutes on each palette before cycling
-_BANNER_FILL_CHARS = "$"  # solid strokes of the FIGlet font
-_BANNER_EDGE_CHARS = "/\\_|"  # thinner structural strokes
-_ANSI_RESET = "\x1b[0m"
+# Scrolling braille-fill activity graph, cosmetic only (not wired to real
+# CPU/throughput stats) -- new random column added each dashboard tick,
+# oldest falls off the left, so it reads like a live sparkline.
+GRAPH_CHARS = ["⣀", "⣄", "⣤", "⣦", "⣶", "⣷", "⣿"]
+GRAPH_WIDTH = 45
 
 
-def _ansi_fg(rgb):
-    return f"\x1b[38;2;{rgb[0]};{rgb[1]};{rgb[2]}m"
-
-
-def current_palette_name(now: float = None) -> str:
-    now = time.time() if now is None else now
-    return PALETTE_ORDER[int(now // PALETTE_HOLD_SECONDS) % len(PALETTE_ORDER)]
-
-
-def colorize_banner(palette_name: str) -> list:
-    palette = PALETTES[palette_name]
-    bright, mid = _ansi_fg(palette["bright"]), _ansi_fg(palette["mid"])
-    colored_lines = []
-    for line in ASCII_BANNER:
-        parts = []
-        current_color = None
-        for ch in line:
-            color = bright if ch in _BANNER_FILL_CHARS else mid if ch in _BANNER_EDGE_CHARS else None
-            if color != current_color:
-                parts.append(_ANSI_RESET if color is None else color)
-                current_color = color
-            parts.append(ch)
-        parts.append(_ANSI_RESET)
-        colored_lines.append("".join(parts))
-    return colored_lines
+def new_activity_graph() -> deque:
+    return deque((random.choice(GRAPH_CHARS) for _ in range(GRAPH_WIDTH)), maxlen=GRAPH_WIDTH)
 
 
 class Actor(nn.Module):
@@ -327,6 +287,7 @@ def run_dashboard(stats, pause_event, procs, contributor_id, server_url, n_proce
     old_settings = termios.tcgetattr(fd)
     prev_total = 0
     prev_tick = start_time
+    activity_graph = new_activity_graph()
     try:
         tty.setcbreak(fd)
         while True:
@@ -372,7 +333,11 @@ def run_dashboard(stats, pause_event, procs, contributor_id, server_url, n_proce
 
             paused_now = pause_event.is_set()
 
-            lines = colorize_banner(current_palette_name()) + [
+            activity_graph.append(random.choice(GRAPH_CHARS))
+
+            lines = LOGO_LINES + [
+                "",
+                "".join(activity_graph),
                 "",
                 "DISTRIBUTED TRAINING -- WORKER",
                 "",
