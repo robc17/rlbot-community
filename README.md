@@ -82,21 +82,21 @@ Everything that runs, on your machine and on the server, is in this repo:
 ## Stats
 
 <!-- STATS:START -->
-**Total compute contributed by the community:** 0 years, 0 months, 9 days, 17 hours across **9** machines ever (2 contributing right now).
+**Total compute contributed by the community:** 0 years, 0 months, 9 days, 21 hours across **9** machines ever (2 contributing right now).
 
 | # | Contributor | Timesteps contributed |
 |---|---|---|
-| 1 | mc-server | 16,005,675,684 |
+| 1 | mc-server | 16,076,410,040 |
 | 2 | qu.ack_ | 322,489,184 |
 | 3 | buddgaf | 130,251,536 |
 | 4 | tommy | 94,663,692 |
-| 5 | helper | 43,765,254 |
+| 5 | helper | 52,935,032 |
 | 6 | Animentors | 588,136 |
 | 7 | wsl2-benchmark | 128,744 |
 | 8 | YOUR_NAME | 5,740 |
 | 9 | helpersudo | 1,944 |
 
-_Last updated: 2026-12-15 17:55 UTC_
+_Last updated: 2026-12-15 19:55 UTC_
 <!-- STATS:END -->
 
 ## Using the trained weights
