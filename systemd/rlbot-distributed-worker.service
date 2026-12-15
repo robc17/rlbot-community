@@ -8,8 +8,8 @@ Requires=docker.service
 Type=simple
 User=bud
 ExecStartPre=-/usr/bin/docker rm -f rlbot-worker-local
-ExecStart=/usr/bin/docker run --rm --network host --name rlbot-worker-local \
-    rlbot-worker:latest --server localhost:8000 --name mc-server --processes 40
+ExecStart=/usr/bin/docker run --rm --cpu-shares 100 --network host --name rlbot-worker-local \
+    rlbot-worker:latest --server localhost:8000 --name mc-server --processes 20 --backup
 ExecStop=/usr/bin/docker stop rlbot-worker-local
 Restart=on-failure
 RestartSec=10

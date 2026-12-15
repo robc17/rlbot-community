@@ -17,6 +17,7 @@ import os
 import queue
 import re
 import shutil
+import signal
 import sys
 import threading
 import time
@@ -27,6 +28,7 @@ import torch
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import protocol
+from pile import Pile
 from rlbot_training.checkpoints import find_latest_checkpoint
 from rlbot_training.env_config import TICK_SKIP, build_env
 from rlbot_training.model import actor_critic_factory, optimizers_factory
@@ -43,7 +45,10 @@ from rlgym_learn_algos.ppo import (
 from rlgym_learn_algos.ppo.trajectory import Trajectory
 
 EXISTING_CHECKPOINT_SAVE_FOLDER = os.path.expanduser("~/rlbot-training/checkpoints")
-DISTRIBUTED_SAVE_FOLDER = os.path.expanduser("~/rlbot-training/distributed_checkpoints")
+# Overridable so a test server can run without touching the live run's files.
+DISTRIBUTED_SAVE_FOLDER = os.environ.get(
+    "RLBOT_DISTRIBUTED_SAVE_FOLDER", os.path.expanduser("~/rlbot-training/distributed_checkpoints")
+)
 RUN_NAME = "rlbot-distributed"
 
 # Reject batches collected more than this many policy versions behind
@@ -62,12 +67,22 @@ RUN_NAME = "rlbot-distributed"
 # on it.
 MAX_STALE_VERSIONS = 8
 
+# How long an older worker's upload is held while the pile is full before answering 503.
+# Holding the reply is what makes a volunteer's machine wait instead of
+# playing matches nobody can use. Must stay below the worker's 30s POST timeout.
+FULL_PILE_HOLD_SECONDS = 20
+# Workers flush at 2,000 steps x 2 cars; anything far beyond that is bogus.
+MAX_BATCH_TIMESTEPS = 50_000
+PROGRESS_FILE = "progress.json"
+
 # A contributor's cumulative_seconds only grows by the gap between
 # consecutive submissions, capped here -- a machine that connects,
 # vanishes for three days, then reconnects should not get credited for
 # three days of "contributing".
 MAX_CONTRIBUTOR_GAP_SECONDS = 5 * 60
 ACTIVE_WINDOW_SECONDS = 5 * 60
+# Written by trigger_worker_update.py; just a version number.
+WORKER_RELEASE_FILE = os.path.join(DISTRIBUTED_SAVE_FOLDER, "worker_release.txt")
 STATS_FILE = os.path.join(DISTRIBUTED_SAVE_FOLDER, "contributor_stats.json")
 
 # Rocket League's native physics rate -- RocketSim steps at this regardless
@@ -77,6 +92,14 @@ ROCKET_LEAGUE_PHYSICS_HZ = 120
 # Fixed by this project's 1v1-only design (team_size=1, spawn_opponents=True
 # in env_config.py) -- every env step produces exactly 2 agent-timesteps.
 AGENTS_PER_ENV = 2
+
+
+def announced_worker_version() -> int:
+    try:
+        with open(WORKER_RELEASE_FILE) as f:
+            return int(f.read())
+    except (OSError, ValueError):
+        return 0
 
 
 def probe_spaces():
@@ -186,7 +209,10 @@ class ContributorStats:
 
 
 class DistributedLearner:
-    def __init__(self, device: str, timesteps_per_iteration: int, save_every_ts: int):
+    def __init__(self, device: str, timesteps_per_iteration: int, save_every_ts: int, pile: Pile):
+        self.pile = pile
+        self.stop_requested = threading.Event()
+        self.discarded_timesteps = 0
         self.timesteps_per_iteration = timesteps_per_iteration
         self.save_every_ts = save_every_ts
 
@@ -242,6 +268,7 @@ class DistributedLearner:
             print(f"No distributed checkpoint yet -- bootstrapping from old run: {seed_checkpoint}")
         else:
             print(f"Resuming distributed run from {seed_checkpoint}")
+            self._load_progress(seed_checkpoint)
 
         self.learner = PPOLearner(actor_critic_factory, optimizers_factory)
         self.learner.load(
@@ -323,10 +350,38 @@ class DistributedLearner:
         self.pre_cutover_timesteps = read_pre_cutover_timesteps()
         print(f"Pre-cutover timesteps (old solo run): {self.pre_cutover_timesteps:,}")
 
+    def _load_progress(self, checkpoint_dir: str):
+        """Counters saved next to the weights, so a restart doesn't reset
+        them. Checkpoints from before this existed simply don't have it."""
+        path = os.path.join(checkpoint_dir, PROGRESS_FILE)
+        try:
+            with open(path) as f:
+                progress = json.load(f)
+            self.version = int(progress["version"])
+            self.cumulative_timesteps = int(progress["cumulative_timesteps"])
+        except FileNotFoundError:
+            print("No saved progress counters in this checkpoint, starting them at 0")
+        except (ValueError, KeyError) as e:
+            print(f"Ignoring unreadable {path}: {e}")
+
+    def status(self) -> dict:
+        """Cheap; polled by the server's own backup players and by workers
+        waiting for room."""
+        return {
+            "backup_play": self.pile.backup_play,
+            "full": self.pile.full,
+            "waiting_timesteps": self.pile.waiting,
+            "worker_version": announced_worker_version(),
+        }
+
     def full_stats(self) -> dict:
         stats = self.stats.snapshot()
         with self.state_lock:
             cumulative_timesteps = self.cumulative_timesteps
+            stats["version"] = self.version
+            stats["discarded_timesteps"] = self.discarded_timesteps
+        stats["trained_timesteps"] = cumulative_timesteps
+        stats.update(self.status())
         wall_clock_seconds = (
             time.time() - self.training_start_time if self.training_start_time is not None else None
         )
@@ -367,29 +422,57 @@ class DistributedLearner:
                 return "non-finite values in obs/rewards"
         return None
 
-    def enqueue_batch(self, batch: protocol.TrajectoryBatch) -> tuple[bool, str]:
+    def enqueue_batch(self, batch: protocol.TrajectoryBatch) -> tuple[int, str]:
         """Called from HTTP handler threads. Only validation, no Rust-backed
         objects touched -- see the comment on self.incoming above."""
-        with self.state_lock:
-            staleness = self.version - batch.policy_version
+        staleness = self._staleness(batch)
         if staleness > MAX_STALE_VERSIONS:
-            return False, f"stale: batch is {staleness} versions behind (max {MAX_STALE_VERSIONS})"
+            return 409, f"stale: batch is {staleness} versions behind (max {MAX_STALE_VERSIONS})"
 
         error = self.validate_batch(batch)
         if error is not None:
-            return False, f"rejected: {error}"
+            return 409, f"rejected: {error}"
 
-        self.stats.record(batch.contributor_id, batch.timesteps)
-        self.incoming.put(batch)
-        return True, "accepted"
+        # Count what's actually in the batch rather than trusting the
+        # client's own number -- it drives the pile's size and the leaderboard.
+        batch.timesteps = sum(t.obs.shape[0] for t in batch.trajectories)
+        if not 0 < batch.timesteps <= MAX_BATCH_TIMESTEPS:
+            return 409, f"rejected: bad batch size {batch.timesteps}"
+
+        # Current workers (which send a batch_id) are told right away, so they
+        # can show the volunteer why they're paused, and then watch /status
+        # for room. Older ones would drop the batch and play on, so their
+        # upload is held instead.
+        batch_id = str(getattr(batch, "batch_id", ""))
+        result = self.pile.add(batch.timesteps, batch_id, max_wait=0 if batch_id else FULL_PILE_HOLD_SECONDS)
+        if result == "full":
+            return 503, "full: plenty of matches waiting, try again shortly"
+        if result == "added":
+            self.incoming.put(batch)
+            self.stats.record(batch.contributor_id, batch.timesteps)
+        return 200, "accepted"
+
+    def _staleness(self, batch: protocol.TrajectoryBatch) -> int:
+        with self.state_lock:
+            return self.version - batch.policy_version
 
     def run_forever(self):
         """Must run on the same thread that constructed this object (see
         self.incoming's docstring). Pulls batches off the queue, converts
         them to Trajectory objects, and runs the learn step entirely on
         this one thread."""
-        while True:
-            batch = self.incoming.get()
+        while not self.stop_requested.is_set():
+            try:
+                batch = self.incoming.get(timeout=1)
+            except queue.Empty:
+                continue
+            # Checked again here because the policy moves on while a batch
+            # waits. The pile is small enough that this should be rare.
+            if self._staleness(batch) > MAX_STALE_VERSIONS:
+                self.pile.remove(batch.timesteps)
+                with self.state_lock:
+                    self.discarded_timesteps += batch.timesteps
+                continue
             trajectories = [
                 Trajectory(
                     agent_id=t.agent_id,
@@ -416,6 +499,7 @@ class DistributedLearner:
                     self.pending_timesteps = 0
 
             if should_learn:
+                self.pile.remove(timesteps)
                 self._learn_step(to_learn, timesteps)
 
     def _update_value_predictions(self, trajectories: list[Trajectory]):
@@ -481,6 +565,8 @@ class DistributedLearner:
         # __init__ above.
         checkpoint_dir = os.path.join(self.run_dir, str(time.time_ns()))
         self.learner.save_checkpoint(os.path.join(checkpoint_dir, "ppo_learner"))
+        with open(os.path.join(checkpoint_dir, PROGRESS_FILE), "w") as f:
+            json.dump({"version": self.version, "cumulative_timesteps": self.cumulative_timesteps}, f)
         print(f"Saved checkpoint: {checkpoint_dir}")
         self._prune_old_checkpoints()
 
@@ -523,6 +609,8 @@ def make_handler(state: DistributedLearner):
         def do_GET(self):
             if self.path == "/policy":
                 self._send(200, protocol.dump_bytes(state.current_snapshot()))
+            elif self.path == "/status":
+                self._send(200, json.dumps(state.status()).encode(), "application/json")
             elif self.path == "/stats":
                 self._send(200, json.dumps(state.full_stats()).encode(), "application/json")
             else:
@@ -539,8 +627,8 @@ def make_handler(state: DistributedLearner):
             except Exception as e:
                 self._send(400, f"bad payload: {e}".encode())
                 return
-            ok, message = state.enqueue_batch(batch)
-            self._send(200 if ok else 409, message.encode())
+            code, message = state.enqueue_batch(batch)
+            self._send(code, message.encode())
 
     return Handler
 
@@ -565,16 +653,27 @@ def main():
     p.add_argument("--device", default="cuda:0")
     p.add_argument("--timesteps-per-iteration", type=int, default=500_000)
     p.add_argument("--save-every-ts", type=int, default=1_000_000)
+    p.add_argument("--pile-low", type=int, default=None, help="backup players start below this (default: 1 iteration)")
+    p.add_argument("--pile-backup-stop", type=int, default=None, help="...and pause at this (default: 1.25 iterations)")
+    p.add_argument("--pile-capacity", type=int, default=None, help="uploads wait at this (default: 4 iterations)")
     args = p.parse_args()
+    it = args.timesteps_per_iteration
+    pile = Pile(args.pile_low or it, args.pile_backup_stop or it * 5 // 4, args.pile_capacity or it * 4)
+    if pile.low < it:
+        raise SystemExit("--pile-low below one iteration would leave the learner starved")
 
     # Constructed here, on the process's main thread -- run_forever() below
     # must stay on this same thread (see DistributedLearner.incoming).
-    state = DistributedLearner(args.device, args.timesteps_per_iteration, args.save_every_ts)
+    state = DistributedLearner(args.device, args.timesteps_per_iteration, args.save_every_ts, pile)
 
     server = QuietThreadingHTTPServer(("0.0.0.0", args.port), make_handler(state))
     server_thread = threading.Thread(target=server.serve_forever, daemon=True)
     server_thread.start()
     print(f"Listening on 0.0.0.0:{args.port}")
+
+    # Finish the current training step and save before exiting on a normal
+    # `systemctl stop`/`restart`, instead of dying mid-step.
+    signal.signal(signal.SIGTERM, lambda *_: state.stop_requested.set())
 
     try:
         state.run_forever()

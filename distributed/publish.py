@@ -64,20 +64,8 @@ def render_stats_section(stats: dict) -> str:
         f"| {i + 1} | {e['contributor_id']} | {e['cumulative_timesteps']:,} |"
         for i, e in enumerate(stats["leaderboard"][:LEADERBOARD_SIZE])
     ) or "| - | _no contributors yet_ | - |"
-    game_time = format_duration(stats["simulated_game_seconds"])
-    wall_clock = (
-        format_duration(stats["wall_clock_training_seconds"])
-        if stats.get("wall_clock_training_seconds") is not None
-        else "unknown"
-    )
-    multiplier = stats.get("realtime_multiplier")
-    multiplier_str = f"~{multiplier:.0f}x real-time" if multiplier else "unknown speed"
     return (
         "<!-- STATS:START -->\n"
-        f"**Total in-game play time:** {game_time} of simulated Rocket League "
-        f"({multiplier_str} -- RocketSim runs physics far faster than real-time, "
-        f"across many parallel matches at once). That's over {wall_clock} of "
-        "wall-clock training.\n\n"
         f"**Total compute contributed by the community:** {format_duration(stats['total_machine_seconds'])} "
         f"across **{stats['total_machines_ever']}** machines ever "
         f"({stats['machines_active_now']} contributing right now).\n\n"

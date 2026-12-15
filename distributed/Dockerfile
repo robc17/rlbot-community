@@ -28,9 +28,10 @@ COPY --from=builder /deps /usr/local/lib/python3.12/site-packages
 
 COPY rlbot_training/__init__.py rlbot_training/env_config.py rlbot_training/rewards.py \
      rlbot_training/state_setters.py /app/rlbot_training/
-COPY distributed/protocol.py distributed/worker.py distributed/logo /app/distributed/
+COPY distributed/protocol.py distributed/worker.py distributed/worker_version.py distributed/updater.py \
+     distributed/launcher.py distributed/logo /app/distributed/
 
 ENV PYTHONUNBUFFERED=1
 USER worker
 
-ENTRYPOINT ["python3", "/app/distributed/worker.py"]
+ENTRYPOINT ["python3", "/app/distributed/launcher.py"]

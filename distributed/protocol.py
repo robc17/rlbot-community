@@ -46,6 +46,9 @@ class TrajectoryBatch:
     contributor_id: str
     timesteps: int
     trajectories: list[RawTrajectory] = field(default_factory=list)
+    # Unique per batch, so a retried upload isn't counted twice. Batches from
+    # older workers don't carry it and fall back to this default.
+    batch_id: str = ""
 
 
 torch.serialization.add_safe_globals(

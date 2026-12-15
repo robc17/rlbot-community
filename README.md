@@ -46,10 +46,20 @@ That starts a 1v1: you're blue, CSBot is orange.
 
 It uses all available CPU cores by default. If you want to leave some headroom for other things you're doing, add `--processes N` with a smaller number.
 
+If the screen says training is paused until the server catches up, nothing is wrong: enough people
+are helping that the server needs a moment. Your finished matches are kept, and it resumes by itself.
+
+### Automatic updates
+
+While it's running, the worker can update itself when a new version comes out. It hands in its
+finished matches, then restarts on the new version in the same window. The server can only announce
+that a version exists; the code always comes over HTTPS from this repo, never from the server. It
+runs inside the same container with the same limits. To turn this off, add `--no-auto-update`.
+
 ## Is this safe?
 
 - **The full source is in this repo** — the server, the worker, the training code. Nothing about what runs on your machine is hidden.
-- All connections are relayed anonymously through [playit.gg](https://playit.gg) — your machine never talks directly to anything we control, and your IP isn't visible to the project.
+- All connections to the training server are relayed anonymously through [playit.gg](https://playit.gg) — your machine never talks directly to anything we control, and your IP isn't visible to the project.
 - ⚠️ **Your `--name` is the only way your donated time gets credited.** Reuse the same name every time if you want your contributions to add up on the leaderboard. If you don't provide one, a random name is generated for you automatically.
 
 ## Source code
@@ -57,8 +67,10 @@ It uses all available CPU cores by default. If you want to leave some headroom f
 Everything that runs, on your machine and on the server, is in this repo:
 
 - [`distributed/worker.py`](distributed/worker.py) — the volunteer client, what the Docker image actually runs
+- [`distributed/launcher.py`](distributed/launcher.py), [`distributed/updater.py`](distributed/updater.py) — start the client and handle automatic updates
 - [`distributed/Dockerfile`](distributed/Dockerfile) — builds `rlbot-worker:latest`, the exact image you pull above
 - [`distributed/server.py`](distributed/server.py) — the learner (PPO training server)
+- [`distributed/pile.py`](distributed/pile.py) — decides when the server's own players fill in and when everyone waits
 - [`distributed/protocol.py`](distributed/protocol.py) — the wire format between worker and server
 - [`distributed/publish.py`](distributed/publish.py) — publishes the checkpoint release (weights + playable bot) and rewrites the stats below, every 2 hours
 - [`rlbot_training/`](rlbot_training/) — the RL environment, reward shaping, and model architecture
