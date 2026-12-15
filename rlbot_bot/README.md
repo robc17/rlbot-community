@@ -5,7 +5,34 @@ the community. This folder is a ready-to-run [RLBot v5](https://wiki.rlbot.org/v
 bot. `src/policy.npz` holds the trained weights from the checkpoint named in
 `src/policy.json`.
 
-## What you need
+## Quick start
+
+You need Rocket League (Steam or Epic; on Linux via Steam Proton, Heroic, or Legendary).
+The start script takes care of the rest.
+
+1. Extract the whole zip.
+2. Using the Epic version? Change the launcher in `rlbot.toml` first: `launcher = "Epic"` on
+   Windows, or `launcher = "Custom"` with `launcher_arg = "heroic"` or `"legendary"` on Linux.
+3. Start it:
+   - **Windows:** double-click `Windows.bat`
+   - **Linux:** open a terminal in this folder and run `bash Linux.sh`
+
+The first run needs internet and a few minutes: the script sets up Python (3.11 or 3.12) and
+its packages in this folder, and downloads RLBotServer if you don't have it. After that it
+goes straight to the game.
+
+**Don't open Rocket League yourself.** The bot can only join a game started in RLBot mode,
+and the script starts it that way for you. It warns you if the game isn't running, or if
+it's open in normal mode and needs closing first.
+
+Then it's a 5-minute 1v1: you are blue, CSBot is orange. Edit `rlbot.toml` to change the
+map or teams.
+
+## Manual setup
+
+Only needed if the script doesn't work for you, or you want to use the RLBot GUI.
+
+### What you need
 
 - Rocket League (Steam or Epic; on Linux via Steam Proton, Heroic, or Legendary)
 - RLBotServer from RLBot v5:
@@ -13,29 +40,30 @@ bot. `src/policy.npz` holds the trained weights from the checkpoint named in
     sets it up (the RLBot GUI is optional).
   - **Linux:** there's no installer. Download the server binary into this folder
     (see Setup below).
-- Python 3.11, 3.12 or 3.13. **Not 3.14**: rlgym 2.0.1, which the bot needs,
-  crashes on import there. Check with `python --version` (Windows) or `python3 --version` (Linux).
+- Python 3.11 or 3.12. **Not 3.13 or newer**: rlgym 2.0.1, which the bot needs, requires
+  numpy 1.x, which has no ready-made package for 3.13, and it crashes on import on 3.14.
+  Check with `python --version` (Windows) or `python3 --version` (Linux).
 
 No GPU, torch, or RLGym training stack needed: the network runs in numpy.
 
-## Setup (once)
+### Setup (once)
 
 Open a terminal in this folder (the one with `requirements.txt`).
 
-**Windows.** `py -3.12` uses Python 3.12 even if you also have 3.14 installed; change
-it to `py -3.11` or `py -3.13` to match the version you have. If you have no 3.11-3.13,
+**Windows.** `py -3.12` uses Python 3.12 even if you also have a newer one installed;
+change it to `py -3.11` if that's the version you have. If you have neither,
 install 3.12 from [python.org](https://www.python.org/downloads/) first.
 ```
 py -3.12 -m venv venv
 venv\Scripts\pip install -r requirements.txt
 ```
 
-**Linux**, if `python3 --version` says 3.11-3.13:
+**Linux**, if `python3 --version` says 3.11 or 3.12:
 ```
 python3 -m venv venv
 venv/bin/pip install -r requirements.txt
 ```
-If it says 3.14 (or you don't have a suitable Python), use [uv](https://docs.astral.sh/uv/),
+If it says 3.13 or newer (or you don't have a suitable Python), use [uv](https://docs.astral.sh/uv/),
 which downloads Python 3.12 for you. A uv venv has no `pip` of its own, so install with `uv pip`:
 ```
 curl -LsSf https://astral.sh/uv/install.sh | sh     # only if `uv --version` fails
@@ -53,9 +81,9 @@ chmod +x RLBotServer
 `src/bot.toml` expects the venv to be called `venv` and sit right here, next to `src/`.
 If you ever need to redo the setup, delete the `venv` folder and start again.
 
-## Play
+### Play
 
-- **Quickest:** `venv\Scripts\python run.py` (Windows) or `venv/bin/python run.py` (Linux).
+- **Terminal:** `venv\Scripts\python run.py` (Windows) or `venv/bin/python run.py` (Linux).
   This starts Rocket League and a 5-minute 1v1: you are blue, CSBot is orange.
   Edit `rlbot.toml` to change the launcher, map, or teams. On Linux, `"Steam"` covers
   Proton; for the Epic version use `launcher = "Custom"` with `launcher_arg = "heroic"`

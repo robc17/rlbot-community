@@ -15,20 +15,15 @@ The latest version of the bot (CSBot) is automatically released every 2 hours.
 
 Every release includes **[`CSBot.zip`](https://github.com/robc17/rlbot-community/releases/latest/download/CSBot.zip)**,
 a ready-to-run [RLBot v5](https://wiki.rlbot.org/v5/) bot built from that release's checkpoint.
-No GPU or ML libraries needed. You need:
+No GPU or ML libraries needed, just Rocket League. Extract the whole zip, then:
 
-- Rocket League
-- RLBotServer: on Windows, the [RLBot v5 installer](https://github.com/RLBot/launcher/releases/tag/installer)
-  sets it up; on Linux, you download it into the bot folder (one command, in the zip's README)
-- **Python 3.11, 3.12 or 3.13.** Not 3.14: a library the bot depends on doesn't work on it yet.
+- **Windows:** double-click `Windows.bat`
+- **Linux:** open a terminal in the folder and run `bash Linux.sh`
 
-Unzip it and follow the README inside, which covers Windows and Linux. In short, on Windows:
-
-```
-py -3.12 -m venv venv
-venv\Scripts\pip install -r requirements.txt
-venv\Scripts\python run.py
-```
+The script sets up Python, the bot's packages and RLBotServer the first time, then starts
+Rocket League for you. Don't open the game yourself: the bot can only join when the script
+starts it. On the Epic version, change the launcher in `rlbot.toml` first. The README in the
+zip covers that and manual setup.
 
 That starts a 1v1: you're blue, CSBot is orange.
 
