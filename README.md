@@ -75,13 +75,13 @@ Everything that runs, on your machine and on the server, is in this repo:
 ## Stats
 
 <!-- STATS:START -->
-**Total in-game play time:** 2 years, 6 months, 5 days, 3 hours of simulated Rocket League (~119x real-time -- RocketSim runs physics far faster than real-time, across many parallel matches at once). That's over 0 years, 0 months, 7 days, 16 hours of wall-clock training.
+**Total in-game play time:** 2 years, 6 months, 4 days, 18 hours of simulated Rocket League (~118x real-time -- RocketSim runs physics far faster than real-time, across many parallel matches at once). That's over 0 years, 0 months, 7 days, 18 hours of wall-clock training.
 
-**Total compute contributed by the community:** 0 years, 0 months, 8 days, 20 hours across **9** machines ever (1 contributing right now).
+**Total compute contributed by the community:** 0 years, 0 months, 8 days, 22 hours across **9** machines ever (1 contributing right now).
 
 | # | Contributor | Timesteps contributed |
 |---|---|---|
-| 1 | mc-server | 14,656,082,914 |
+| 1 | mc-server | 14,816,626,820 |
 | 2 | qu.ack_ | 322,489,184 |
 | 3 | buddgaf | 130,251,536 |
 | 4 | tommy | 94,663,692 |
@@ -91,7 +91,7 @@ Everything that runs, on your machine and on the server, is in this repo:
 | 8 | YOUR_NAME | 5,740 |
 | 9 | helpersudo | 1,944 |
 
-_Last updated: 2026-12-15 00:18 UTC_
+_Last updated: 2026-12-15 02:18 UTC_
 <!-- STATS:END -->
 
 ## Using the trained weights
