@@ -6,8 +6,9 @@ The "CS" is for crowd sourced and was inspired by other distributed projects lik
 sheepit and SETI. 
 
 It's pretty simple. You run a small docker container (about 290M) that donates
-CPU time to train the bot. You can do so anonymously or supply a username and take
-credit for your contribution on the leaderboard below.
+CPU time to train the bot. Your computer plays matches, learns from them, and sends back what it
+learned. The server combines everyone's results into one bot. You can help anonymously or pick a
+username and earn points on the leaderboard below.
 
 The latest version of the bot (CSBot) is automatically released every 2 hours.
 
@@ -36,23 +37,38 @@ That starts a 1v1: you're blue, CSBot is orange.
 -  ⚠️ On Windows, start Docker Desktop from the Start menu first, so the Docker service is running before the next step.
 2. Open a terminal and run:
    ```
-   docker run --rm -it --pull=always ghcr.io/robc17/rlbot-worker:latest --server rlbot.playit.plus:54664 --name YOUR_NAME
+   docker run --rm -it --pull=always -v csbot:/data ghcr.io/robc17/rlbot-worker:latest -user YOUR_NAME
    ```
-   Replace `YOUR_NAME` with any nickname — it's how you'll show up on the leaderboard below. The
-   `-it` gives you a live status screen (steps contributed, throughput, connection health) with
-   `[P]` to pause and `[Q]` to quit.
-3. That's it. Leave it running as long as you like. Pause with `P` in that screen, or stop it
-   entirely any time with `Ctrl+C` or `docker stop`.
+   Replace `YOUR_NAME` with any nickname. It's how you'll show up on the leaderboard.
+3. That's it. Leave it running as long as you like. Press `P` to pause or `Q` to quit.
 
-It uses all available CPU cores by default. If you want to leave some headroom for other things you're doing, add `--processes N` with a smaller number.
+Next time you can leave the name out, because it's remembered:
 
-If the screen says training is paused until the server catches up, nothing is wrong: enough people
-are helping that the server needs a moment. Your finished matches are kept, and it resumes by itself.
+| To... | End the command with |
+|---|---|
+| use a name (and remember it) | `-user YOUR_NAME` |
+| use the name you used last time | nothing |
+| help without a name | `-anon` |
+
+`-v csbot:/data` is the part that remembers your name, so keep it in the command.
+
+It uses all available CPU cores by default. To leave some for other things you're doing, add
+`--processes N` with a smaller number.
+
+### How points work
+
+Points reward showing up, not having the biggest computer:
+
+- **10 points for every hour** you contribute. Running several computers under one name is still
+  one hour per hour.
+- **Up to 5 extra points an hour for speed.** An ordinary 8-core computer gets about 3, and no
+  machine gets more than 5.
+- **A bonus for days in a row** (at least an hour a day): 5% more for each day after the first, up to 50%.
 
 ### Automatic updates
 
 While it's running, the worker can update itself when a new version comes out. It hands in its
-finished matches, then restarts on the new version in the same window. The server can only announce
+result, then restarts on the new version in the same window. The server can only announce
 that a version exists; the code always comes over HTTPS from this repo, never from the server. It
 runs inside the same container with the same limits. To turn this off, add `--no-auto-update`.
 
@@ -60,7 +76,12 @@ runs inside the same container with the same limits. To turn this off, add `--no
 
 - **The full source is in this repo** — the server, the worker, the training code. Nothing about what runs on your machine is hidden.
 - All connections to the training server are relayed anonymously through [playit.gg](https://playit.gg) — your machine never talks directly to anything we control, and your IP isn't visible to the project.
-- ⚠️ **Your `--name` is the only way your donated time gets credited.** Reuse the same name every time if you want your contributions to add up on the leaderboard. If you don't provide one, a random name is generated for you automatically.
+- **What your computer sends:** your username (or "anonymous"), a random ID for your computer, how
+  much it played, and what it learned. Nothing else from your computer is sent.
+- **Every result is checked** before it's used. Ones that look very different from everyone else's
+  are left out and kept for review.
+- Usernames aren't protected by a password, so anyone could type yours. Pick a nickname, not
+  anything private.
 
 ## Source code
 
@@ -69,9 +90,12 @@ Everything that runs, on your machine and on the server, is in this repo:
 - [`distributed/worker.py`](distributed/worker.py) — the volunteer client, what the Docker image actually runs
 - [`distributed/launcher.py`](distributed/launcher.py), [`distributed/updater.py`](distributed/updater.py) — start the client and handle automatic updates
 - [`distributed/Dockerfile`](distributed/Dockerfile) — builds `rlbot-worker:latest`, the exact image you pull above
-- [`distributed/server.py`](distributed/server.py) — the learner (PPO training server)
-- [`distributed/pile.py`](distributed/pile.py) — decides when the server's own players fill in and when everyone waits
-- [`distributed/protocol.py`](distributed/protocol.py) — the wire format between worker and server
+- [`distributed/learning.py`](distributed/learning.py) — playing matches and learning from them (PPO)
+- [`distributed/settings.py`](distributed/settings.py), [`distributed/points.py`](distributed/points.py) — remembered username, and how points are counted
+- [`distributed/coordinator.py`](distributed/coordinator.py) — the server: hands out the bot, collects and merges results
+- [`distributed/screening.py`](distributed/screening.py) — spots results that don't look right
+- [`distributed/match.py`](distributed/match.py) — plays two versions of the bot against each other, to make sure it isn't getting worse
+- [`distributed/wire.py`](distributed/wire.py) — the format of messages between worker and server
 - [`distributed/publish.py`](distributed/publish.py) — publishes the checkpoint release (weights + playable bot) and rewrites the stats below, every 2 hours
 - [`rlbot_training/`](rlbot_training/) — the RL environment, reward shaping, and model architecture
   - [`rewards.py`](rlbot_training/rewards.py), [`env_config.py`](rlbot_training/env_config.py), [`model.py`](rlbot_training/model.py), [`state_setters.py`](rlbot_training/state_setters.py), [`config_builder.py`](rlbot_training/config_builder.py), [`checkpoints.py`](rlbot_training/checkpoints.py)

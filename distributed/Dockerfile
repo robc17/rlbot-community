@@ -28,9 +28,13 @@ COPY --from=builder /deps /usr/local/lib/python3.12/site-packages
 
 COPY rlbot_training/__init__.py rlbot_training/env_config.py rlbot_training/rewards.py \
      rlbot_training/state_setters.py /app/rlbot_training/
-COPY distributed/protocol.py distributed/worker.py distributed/worker_version.py distributed/updater.py \
-     distributed/launcher.py distributed/logo /app/distributed/
+COPY distributed/worker.py distributed/learning.py distributed/wire.py distributed/settings.py \
+     distributed/points.py distributed/worker_version.py distributed/updater.py distributed/launcher.py \
+     distributed/logo /app/distributed/
 
+# Settings (username) live here; `-v csbot:/data` keeps them between runs.
+RUN mkdir /data && chown worker /data
+ENV CSBOT_HOME=/data
 ENV PYTHONUNBUFFERED=1
 USER worker
 

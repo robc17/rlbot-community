@@ -12,7 +12,9 @@ import argparse
 import os
 
 import updater
-from server import WORKER_RELEASE_FILE
+
+WORKER_RELEASE_FILE = os.path.join(
+    os.environ.get("CSBOT_FOLDER", os.path.expanduser("~/rlbot-training/swarm")), "worker_release.txt")
 
 
 def announce(version: int):

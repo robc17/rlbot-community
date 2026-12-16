@@ -1,5 +1,5 @@
 [Unit]
-Description=RLBot distributed training server (learner)
+Description=CSBot training server (hands out the bot, checks and merges everyone's results)
 After=network.target
 
 [Service]
@@ -7,17 +7,8 @@ Type=simple
 User=bud
 WorkingDirectory=/home/bud/rlbot-training/distributed
 Environment=OPENBLAS_NUM_THREADS=1
-# Idempotent re-patch of a known rlgym_learn_algos bug: pin_memory=True is
-# hardcoded for every TensorCircularBuffer regardless of device, which
-# raises RuntimeError on any machine with zero CUDA-capable hardware (true
-# here since the GPU was physically removed 2026-12-10). The sed below
-# only touches lines still reading "pin_memory=True,", so it's a no-op
-# once already patched -- this just makes sure the patch survives a venv
-# rebuild/package reinstall instead of silently vanishing.
-ExecStartPre=/usr/bin/sed -i 's/pin_memory=True,/pin_memory=torch.cuda.is_available(),/' /home/bud/rlbot-training/venv/lib/python3.12/site-packages/rlgym_learn_algos/ppo/experience_buffer.py
-ExecStart=/home/bud/rlbot-training/venv/bin/python3 -u server.py --port 8000 --device cpu --timesteps-per-iteration 500000 --save-every-ts 1000000
-# Lets the current training step finish and save on a normal stop.
-TimeoutStopSec=180
+ExecStart=/home/bud/rlbot-training/venv/bin/python3 -u coordinator.py --port 8000 --folder /home/bud/rlbot-training/swarm
+TimeoutStopSec=60
 Restart=on-failure
 RestartSec=10
 

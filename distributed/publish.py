@@ -25,8 +25,8 @@ from build_bot_package import build as build_bot_package
 from rlbot_training.checkpoints import find_latest_checkpoint
 
 REPO = "robc17/rlbot-community"
-DISTRIBUTED_SAVE_FOLDER = os.path.expanduser("~/rlbot-training/distributed_checkpoints")
-SERVER_URL = "http://localhost:8000"
+DISTRIBUTED_SAVE_FOLDER = os.environ.get("CSBOT_FOLDER", os.path.expanduser("~/rlbot-training/swarm"))
+SERVER_URL = os.environ.get("CSBOT_SERVER", "http://localhost:8000")
 LEADERBOARD_SIZE = 10
 BOT_ZIP_NAME = "CSBot.zip"
 RELEASE_NOTES = (
@@ -37,12 +37,6 @@ RELEASE_NOTES = (
     "See the repo README for how to load it."
 )
 
-YEAR = 365.25 * 86400
-MONTH = 30 * 86400
-DAY = 86400
-HOUR = 3600
-
-
 def gh(*args):
     result = subprocess.run(["gh", *args], capture_output=True, text=True)
     if result.returncode != 0:
@@ -50,28 +44,23 @@ def gh(*args):
     return result.stdout
 
 
-def format_duration(total_seconds: float) -> str:
-    remaining = total_seconds
-    years, remaining = divmod(remaining, YEAR)
-    months, remaining = divmod(remaining, MONTH)
-    days, remaining = divmod(remaining, DAY)
-    hours, _ = divmod(remaining, HOUR)
-    return f"{int(years)} years, {int(months)} months, {int(days)} days, {int(hours)} hours"
-
-
 def render_stats_section(stats: dict) -> str:
+    # Names are restricted by the server (settings.py); the backticks stop
+    # GitHub from turning one into a link or formatting.
     rows = "\n".join(
-        f"| {i + 1} | {e['contributor_id']} | {e['cumulative_timesteps']:,} |"
+        f"| {i + 1} | `{e['user']}` | {e['points']:,.0f} | {e['hours']:,.0f} | {e['streak']} |"
         for i, e in enumerate(stats["leaderboard"][:LEADERBOARD_SIZE])
-    ) or "| - | _no contributors yet_ | - |"
+    ) or "| - | _no contributors yet_ | - | - | - |"
+    anonymous = stats["anonymous"]["points"]
+    thanks = f"Anonymous volunteers have earned **{anonymous:,.0f}** points together.\n\n" if anonymous >= 1 else ""
     return (
         "<!-- STATS:START -->\n"
-        f"**Total compute contributed by the community:** {format_duration(stats['total_machine_seconds'])} "
-        f"across **{stats['total_machines_ever']}** machines ever "
-        f"({stats['machines_active_now']} contributing right now).\n\n"
-        "| # | Contributor | Timesteps contributed |\n"
-        "|---|---|---|\n"
+        f"**{stats['machines_active']}** machines contributing right now, "
+        f"**{stats['machines_ever']}** so far.\n\n"
+        "| # | Contributor | Points | Hours | Days in a row |\n"
+        "|---|---|---|---|---|\n"
         f"{rows}\n\n"
+        f"{thanks}"
         f"_Last updated: {time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime())}_\n"
         "<!-- STATS:END -->"
     )
@@ -82,7 +71,7 @@ def update_readme(stats_section: str):
     content = base64.b64decode(existing["content"]).decode()
     new_content = re.sub(
         r"<!-- STATS:START -->.*<!-- STATS:END -->",
-        stats_section,
+        lambda _: stats_section,
         content,
         flags=re.DOTALL,
     )
@@ -145,7 +134,13 @@ def prune_old_releases(keep=3):
 
 def main():
     stats = requests.get(f"{SERVER_URL}/stats", timeout=90).json()
-    update_readme(render_stats_section(stats))
+    section = render_stats_section(stats)
+    if "--dry-run" in sys.argv:  # build everything, publish nothing
+        print(section)
+        with tempfile.TemporaryDirectory(prefix="rlbot-publish-") as tmp:
+            build_bot_package(find_latest_checkpoint(DISTRIBUTED_SAVE_FOLDER), os.path.join(tmp, BOT_ZIP_NAME))
+        return
+    update_readme(section)
     publish_checkpoint()
 
 

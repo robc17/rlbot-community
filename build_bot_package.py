@@ -31,7 +31,7 @@ from rlbot_training.model import HIDDEN_LAYER_SIZES, actor_critic_factory
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BOT_SOURCE = os.path.join(HERE, "rlbot_bot")
-DISTRIBUTED_SAVE_FOLDER = os.path.expanduser("~/rlbot-training/distributed_checkpoints")
+DISTRIBUTED_SAVE_FOLDER = os.environ.get("CSBOT_FOLDER", os.path.expanduser("~/rlbot-training/swarm"))
 PACKAGE_DIR_NAME = "CSBot"
 OBS_SIZE = 92  # DefaultObs, zero_padding=1 (1v1): 52 + 20 * 2
 N_ACTIONS = 90  # LookupTableAction
@@ -40,14 +40,12 @@ ACTOR_LINEAR_LAYERS = ("actor.model.0", "actor.model.2", "actor.model.4", "actor
 sys.path.insert(0, os.path.join(BOT_SOURCE, "src"))
 
 
-def load_server_timesteps():
-    """Total timesteps trained so far, from the learner's /stats; None if unreachable."""
+def load_timesteps(checkpoint: str):
+    """How much play this checkpoint was trained on; None if not recorded."""
     try:
-        import requests
-
-        stats = requests.get("http://localhost:8000/stats", timeout=60).json()
-        return sum(e["cumulative_timesteps"] for e in stats["leaderboard"])
-    except Exception:
+        with open(os.path.join(checkpoint, "progress.json")) as f:
+            return int(json.load(f)["total_timesteps"])
+    except (OSError, ValueError, KeyError):
         return None
 
 
@@ -107,7 +105,7 @@ def build(checkpoint: str, output: str) -> str:
             "n_actions": N_ACTIONS,
             "hidden_layer_sizes": list(HIDDEN_LAYER_SIZES),
         }
-        timesteps = load_server_timesteps()
+        timesteps = load_timesteps(checkpoint)
         if timesteps is not None:
             meta["timesteps"] = timesteps
         with open(os.path.join(src, "policy.json"), "w") as f:

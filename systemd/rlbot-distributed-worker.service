@@ -1,5 +1,5 @@
 [Unit]
-Description=RLBot distributed training worker (local -- contributor zero, runs the same Docker image volunteers do)
+Description=CSBot worker on the training server itself (same Docker image volunteers run)
 After=network.target rlbot-distributed-server.service docker.service
 Wants=rlbot-distributed-server.service
 Requires=docker.service
@@ -8,10 +8,13 @@ Requires=docker.service
 Type=simple
 User=bud
 ExecStartPre=-/usr/bin/docker rm -f rlbot-worker-local
-ExecStart=/usr/bin/docker run --rm --cpu-shares 100 --network host --name rlbot-worker-local \
-    rlbot-worker:latest --server localhost:8000 --name mc-server --processes 20 --backup
+# The token marks this machine's results as trusted. It's read from a private
+# file so it never shows up in the process list.
+ExecStart=/bin/sh -c 'CSBOT_TOKEN="$(cat /home/bud/rlbot-training/swarm/trusted_token)" && export CSBOT_TOKEN && exec /usr/bin/docker run --rm \
+    --cpu-shares 100 --network host --name rlbot-worker-local -e CSBOT_TOKEN -v csbot-server:/data \
+    rlbot-worker:latest --server localhost:8000 -user mc-server --processes 30 --no-auto-update'
 ExecStop=/usr/bin/docker stop rlbot-worker-local
-Restart=on-failure
+Restart=always
 RestartSec=10
 
 [Install]
