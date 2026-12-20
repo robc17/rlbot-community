@@ -37,7 +37,7 @@ That starts a 1v1: you're blue, CSBot is orange.
 -  ⚠️ On Windows, start Docker Desktop from the Start menu first, so the Docker service is running before the next step.
 2. Open a terminal and run:
    ```
-   docker run --rm -it --pull=always -v csbot:/data ghcr.io/robc17/rlbot-worker:latest -user YOUR_NAME
+   docker run --rm -it --pull=always -v csbot:/data ghcr.io/robc17/rlbot-worker-cpu:latest -user YOUR_NAME
    ```
    Replace `YOUR_NAME` with any nickname. It's how you'll show up on the leaderboard.
 3. That's it. Leave it running as long as you like. Press `P` to pause or `Q` to quit.
@@ -54,6 +54,27 @@ Next time you can leave the name out, because it's remembered:
 
 It uses all available CPU cores by default. To leave some for other things you're doing, add
 `--processes N` with a smaller number.
+
+### Have an NVIDIA GPU? Use the GPU image
+
+`rlbot-worker-gpu` is the same worker, but it runs the learning step on your NVIDIA graphics
+card. Matches are still played on your CPU cores. Add `--gpus all` and change the image name:
+
+```
+docker run --rm -it --pull=always --gpus all -v csbot:/data ghcr.io/robc17/rlbot-worker-gpu:latest -user YOUR_NAME
+```
+
+- You need an up-to-date NVIDIA driver, version 580 or newer.
+- **Windows:** Docker Desktop with the WSL 2 backend (the default) handles `--gpus all` for you.
+- **Linux:** install the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) first.
+- The download is much bigger than the CPU image (about 3 GB), because it includes NVIDIA's CUDA libraries.
+- When it starts, it says `learning on <your GPU>`. If it says `learning on CPU`, it can't see the
+  GPU, but it still works and still counts.
+- It's not for Macs. Use the CPU image there.
+
+Using the old `rlbot-worker` command? It still works: that name points to the CPU image.
+Updates while it runs only change the worker's code, never the image, so to switch to the GPU
+image, quit and run the command above.
 
 ### How points work
 
@@ -89,7 +110,8 @@ Everything that runs, on your machine and on the server, is in this repo:
 
 - [`distributed/worker.py`](distributed/worker.py) — the volunteer client, what the Docker image actually runs
 - [`distributed/launcher.py`](distributed/launcher.py), [`distributed/updater.py`](distributed/updater.py) — start the client and handle automatic updates
-- [`distributed/Dockerfile`](distributed/Dockerfile) — builds `rlbot-worker:latest`, the exact image you pull above
+- [`distributed/Dockerfile`](distributed/Dockerfile) — builds `rlbot-worker-cpu:latest`, the exact CPU image you pull above
+- [`distributed/Dockerfile.gpu`](distributed/Dockerfile.gpu) — builds `rlbot-worker-gpu:latest`, the same worker with CUDA for NVIDIA GPUs
 - [`distributed/learning.py`](distributed/learning.py) — playing matches and learning from them (PPO)
 - [`distributed/settings.py`](distributed/settings.py), [`distributed/points.py`](distributed/points.py) — remembered username, and how points are counted
 - [`distributed/coordinator.py`](distributed/coordinator.py) — the server: hands out the bot, collects and merges results
