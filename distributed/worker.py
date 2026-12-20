@@ -31,7 +31,7 @@ import torch
 import settings
 import updater
 import wire
-from learning import Learner, Player, device_name, new_net, return_stats
+from learning import DEVICE, Learner, Player, device_name, new_net, return_stats
 from worker_version import DEPS_VERSION, WORKER_VERSION
 
 DEFAULT_SERVER = "rlbot.playit.plus:54664"
@@ -91,12 +91,19 @@ class Players:
             self.conns.append(ours)
             self.procs.append(proc)
 
-    def play(self, net, seconds: float, max_timesteps: int) -> list[dict]:
+    def start(self, net, seconds: float, max_timesteps: int):
+        """Start every process playing with a copy of `net`; `net` can be changed straight after."""
         state = {k: v.numpy().copy() for k, v in net.state_dict().items()}
         job = {"state": state, "seconds": seconds, "max_timesteps": max(2, max_timesteps // len(self.conns))}
         for c in self.conns:
             c.send(job)
+
+    def collect(self) -> list[dict]:
         return [t for c in self.conns for t in c.recv()]
+
+    def play(self, net, seconds: float, max_timesteps: int) -> list[dict]:
+        self.start(net, seconds, max_timesteps)
+        return self.collect()
 
     def close(self):
         for p in self.procs:
@@ -113,8 +120,11 @@ class Stopped(Exception):
 class Contributor(threading.Thread):
     """Does the rounds; the main thread only shows the screen."""
 
-    def __init__(self, server: str, user: str, machine: str, processes: int, token: str, quiet: bool, arenas: int = 16):
+    def __init__(self, server: str, user: str, machine: str, processes: int, token: str, quiet: bool, arenas: int = 16,
+                 overlap: bool = True):
         super().__init__(daemon=True)
+        # With a GPU, learn from one round's matches while the cores play the next.
+        self.overlap = overlap and DEVICE.type == "cuda"
         self.server, self.user, self.machine, self.token, self.quiet = server, user, machine, token, quiet
         self.processes = processes
         self.arenas = arenas
@@ -194,8 +204,11 @@ class Contributor(threading.Thread):
     def _loop(self, players: Players):
         net = new_net()
         learner = Learner(net)
+        pending = None  # a round played, not learned from yet (overlap only)
         while not self.drain.is_set():
             if self.pause.is_set():
+                if pending:
+                    pending = self._learn_and_send(learner, net, pending)
                 self.status = "paused"
                 time.sleep(0.5)
                 continue
@@ -204,18 +217,21 @@ class Contributor(threading.Thread):
             work = {k: min(max(type(lo)(bot["work"][k]) if k in ("max_timesteps", "epochs") else float(bot["work"][k]), lo), hi)
                     for k, (lo, hi) in LIMITS.items()}
             base = bot["weights"]
-            shapes = {k: v.shape for k, v in net.state_dict().items()}
-            if list(shapes) != list(bot["keys"]) or base.numel() != sum(s.numel() for s in shapes.values()):
+            if not self._load(net, base, bot["keys"]):
                 self.status, self.problem = "waiting", "the bot has changed shape; waiting for an update"
+                pending = None
                 self._sleep(60)
                 continue
-            parts = base.split([s.numel() for s in shapes.values()])
-            net.load_state_dict({k: p.reshape(s) for (k, s), p in zip(shapes.items(), parts)})
             self.round = int(bot["round"])
 
             self.status = "playing"
             started = time.monotonic()
-            trajectories = players.play(net, work["play_seconds"], work["max_timesteps"])
+            players.start(net, work["play_seconds"], work["max_timesteps"])
+            if pending:
+                self.status = "playing and learning"
+                pending = self._learn_and_send(learner, net, pending)
+                self.status = "playing"
+            trajectories = players.collect()
             played = time.monotonic() - started
             timesteps = sum(len(t["rew"]) for t in trajectories)
             self.speed = timesteps / played
@@ -223,26 +239,54 @@ class Contributor(threading.Thread):
                 if not (self.pause.is_set() or self.drain.is_set()):
                     self.say("this computer is too busy to play enough matches this round")
                 continue
+            done = {"trajectories": trajectories, "base": base, "keys": bot["keys"], "round": self.round,
+                    "return_std": bot["return_std"], "work": work, "started": started, "played": played,
+                    "timesteps": timesteps}
+            if self.overlap and not self.drain.is_set():
+                pending = done
+            else:
+                self._learn_and_send(learner, net, done)
+        if pending:
+            self._learn_and_send(learner, net, pending)
 
+    @staticmethod
+    def _load(net, base, keys) -> bool:
+        shapes = {k: v.shape for k, v in net.state_dict().items()}
+        if list(shapes) != list(keys) or base.numel() != sum(s.numel() for s in shapes.values()):
+            return False
+        parts = base.split([s.numel() for s in shapes.values()])
+        net.load_state_dict({k: p.reshape(s) for (k, s), p in zip(shapes.items(), parts)})
+        return True
+
+    def _learn_and_send(self, learner, net, done: dict) -> None:
+        """Learn from a round's matches, starting from the bot they were played with, and send the change."""
+        if not self.overlap:
             self.status = "learning"
-            torch.set_num_threads(self.processes)
-            _, std = return_stats(trajectories)
-            std = max(std, 1e-4)
-            learner.learn(trajectories, float(bot["return_std"] or std), work["epochs"], work["lr"], work["ent_coef"])
-            delta = torch.cat([v.reshape(-1) for v in net.state_dict().values()]) - base
+        torch.set_num_threads(1 if self.overlap else self.processes)
+        self._load(net, done["base"], done["keys"])
+        trajectories, work = done["trajectories"], done["work"]
+        _, std = return_stats(trajectories)
+        std = max(std, 1e-4)
+        learner.learn(trajectories, float(done["return_std"] or std), work["epochs"], work["lr"], work["ent_coef"])
+        delta = torch.cat([v.reshape(-1) for v in net.state_dict().values()]) - done["base"]
 
+        if not self.overlap:
             self.status = "sending"
-            result = {
-                "user": self.user, "machine": self.machine, "token": self.token, "result_id": uuid.uuid4().hex,
-                "base_round": self.round, "timesteps": timesteps, "seconds": time.monotonic() - started,
-                "return_std": std, "reward": float(np.mean(np.concatenate([t["rew"] for t in trajectories]))),
-                "delta": delta}
-            if self.send(result):
-                self.sent += 1
-                self.timesteps += timesteps
-                self.last_sent = time.monotonic()
-                self.say(f"round {self.round}: played {timesteps:,} steps in {played:.0f}s, "
-                         f"{time.monotonic() - started:.0f}s in all; {self.user} has {self.points.get('points', 0):,} points")
+        now = time.monotonic()
+        # Rounds overlap: credit the time since the last result, not the round's whole span.
+        seconds = now - max(done["started"], self.last_sent or 0.0)
+        result = {
+            "user": self.user, "machine": self.machine, "token": self.token, "result_id": uuid.uuid4().hex,
+            "base_round": done["round"], "timesteps": done["timesteps"], "seconds": seconds,
+            "return_std": std, "reward": float(np.mean(np.concatenate([t["rew"] for t in trajectories]))),
+            "delta": delta}
+        if self.send(result):
+            self.sent += 1
+            self.timesteps += done["timesteps"]
+            self.last_sent = time.monotonic()
+            self.say(f"round {done['round']}: played {done['timesteps']:,} steps in {done['played']:.0f}s, "
+                     f"{time.monotonic() - done['started']:.0f}s in all; {self.user} has {self.points.get('points', 0):,} points")
+        return None
 
     def finish(self):
         """Hand in what's been played so far, then stop."""
@@ -301,6 +345,7 @@ def duration(seconds: float) -> str:
 def screen_lines(c: Contributor, started: float, graph, update_state: dict) -> list[str]:
     doing = {
         "starting": "getting ready...", "playing": "playing matches", "learning": "learning from your matches",
+        "playing and learning": "playing matches and learning from the last ones",
         "sending": "sending what your computer learned", "paused": "paused", "reconnecting": "reconnecting...",
     }.get(c.status, c.status)
     points = c.points.get("points", 0.0)
@@ -355,7 +400,7 @@ def run_screen(c: Contributor, update_state: dict) -> bool:
                 print(f"\nUpdating to version {update_state['ready']}: finishing this round, then restarting...")
                 wait_until_handed_in(c)
                 return True
-            graph.append(random.choice(GRAPH_CHARS) if c.status in ("playing", "learning") else GRAPH_CHARS[0])
+            graph.append(random.choice(GRAPH_CHARS) if c.status in ("playing", "learning", "playing and learning") else GRAPH_CHARS[0])
             sys.stdout.write("\x1b[2J\x1b[H" + "\n".join(screen_lines(c, started, graph, update_state)) + "\n")
             sys.stdout.flush()
     except KeyboardInterrupt:
@@ -374,6 +419,7 @@ def main():
     who.add_argument("-anon", "-anonymous", "--anon", "--anonymous", dest="anonymous", action="store_true", help="contribute without a name")
     p.add_argument("--processes", type=int, default=os.cpu_count() or 1, help="cores to use (default: all)")
     p.add_argument("--arenas", type=int, default=16, help="arenas per process; their moves are chosen together (default: 16)")
+    p.add_argument("--no-overlap", action="store_true", help="with a GPU, don't learn while the next round plays")
     p.add_argument("--server", default=DEFAULT_SERVER, help=argparse.SUPPRESS)
     p.add_argument("--no-auto-update", action="store_true", default=bool(os.environ.get("RLBOT_NO_AUTO_UPDATE")),
                    help="never switch to a newer version while running")
@@ -405,7 +451,8 @@ def main():
     print(f"Contributing as '{user}'{' (remembered from last time)' if source == 'saved' else ''} "
           f"with {args.processes} process(es), learning on {device_name()}...", flush=True)
 
-    c = Contributor(server, user, settings.machine_id(), args.processes, os.environ.get("CSBOT_TOKEN", ""), quiet=with_screen, arenas=args.arenas)
+    c = Contributor(server, user, settings.machine_id(), args.processes, os.environ.get("CSBOT_TOKEN", ""), quiet=with_screen, arenas=args.arenas,
+                    overlap=not args.no_overlap)
     update_state: dict = {}
     if not args.no_auto_update:
         threading.Thread(target=watch_for_update, args=(server, update_state, c.say), daemon=True).start()
