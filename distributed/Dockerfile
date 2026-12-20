@@ -1,4 +1,5 @@
-# Build from ~/rlbot-training as context: docker build -f distributed/Dockerfile -t rlbot-worker .
+# rlbot-worker-cpu: the CPU-only worker. (The GPU one is Dockerfile.gpu.)
+# Build from ~/rlbot-training as context: docker build -f distributed/Dockerfile -t rlbot-worker-cpu .
 #
 # Deliberately does NOT install rlgym-learn/rlgym-learn-algos -- that
 # package pulls in a compiled Rust IPC backend the worker never uses.

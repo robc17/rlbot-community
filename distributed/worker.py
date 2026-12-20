@@ -31,7 +31,7 @@ import torch
 import settings
 import updater
 import wire
-from learning import Learner, Player, new_net, return_stats
+from learning import Learner, Player, device_name, new_net, return_stats
 from worker_version import DEPS_VERSION, WORKER_VERSION
 
 DEFAULT_SERVER = "rlbot.playit.plus:54664"
@@ -399,7 +399,7 @@ def main():
     server = args.server if args.server.startswith("http") else f"http://{args.server}"
     with_screen = sys.stdin.isatty() and sys.stdout.isatty()
     print(f"Contributing as '{user}'{' (remembered from last time)' if source == 'saved' else ''} "
-          f"with {args.processes} process(es)...", flush=True)
+          f"with {args.processes} process(es), learning on {device_name()}...", flush=True)
 
     c = Contributor(server, user, settings.machine_id(), args.processes, os.environ.get("CSBOT_TOKEN", ""), quiet=with_screen)
     update_state: dict = {}

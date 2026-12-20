@@ -5,6 +5,8 @@ Same PPO settings as the original central learner. The weights use the same
 names as before ("actor.model.0.weight", ...), so checkpoints stay
 interchangeable with rlbot_training/model.py and the released bot.
 """
+import copy
+import os
 import time
 
 import numpy as np
@@ -15,6 +17,15 @@ from rlbot_training.env_config import build_env, probe_obs_action_sizes
 
 GAMMA, LAMBDA, CLIP, MAX_GRAD_NORM = 0.99, 0.95, 0.2, 0.5
 UPDATES_PER_EPOCH = 10
+
+# Learning runs on the GPU when this torch build can see one (the
+# rlbot-worker-gpu image started with `--gpus all`); playing always stays on
+# the CPU. RLBOT_DEVICE=cpu forces the CPU.
+DEVICE = torch.device("cuda" if os.environ.get("RLBOT_DEVICE", "") != "cpu" and torch.cuda.is_available() else "cpu")
+
+
+def device_name() -> str:
+    return torch.cuda.get_device_name(DEVICE) if DEVICE.type == "cuda" else "CPU"
 
 
 class _Mlp(nn.Module):
@@ -99,41 +110,51 @@ def return_stats(trajectories: list[dict]) -> tuple[int, float]:
 
 class Learner:
     """PPO on this machine's own matches. Optimizer state stays here between
-    rounds; the weights are replaced by the shared bot's each time."""
+    rounds; the weights are replaced by the shared bot's each time.
+
+    `net` stays on the CPU, where the players and the round loop use it. On a
+    GPU, learning trains a copy kept on the GPU and writes the result back."""
 
     def __init__(self, net: Net):
         self.net = net
-        self.optimizer = torch.optim.Adam(net.parameters(), lr=1e-3)
+        self.train_net = net if DEVICE.type == "cpu" else copy.deepcopy(net).to(DEVICE)
+        self.optimizer = torch.optim.Adam(self.train_net.parameters(), lr=1e-3)
 
     def learn(self, trajectories: list[dict], return_std: float, epochs: int = 4, lr: float = 1e-3, ent_coef: float = 0.01):
         for group in self.optimizer.param_groups:
             group["lr"] = lr
+        net = self.train_net
+        if net is not self.net:
+            net.load_state_dict(self.net.state_dict())
         rows = []
         for t in trajectories:
-            obs = torch.from_numpy(t["obs"])
+            obs = torch.from_numpy(t["obs"]).to(DEVICE)
             with torch.no_grad():
-                values = self.net.critic(torch.cat([obs, torch.from_numpy(t["final"])[None]])).squeeze(-1)
+                values = net.critic(torch.cat([obs, torch.from_numpy(t["final"]).to(DEVICE)[None]])).squeeze(-1)
             v, rew = values.tolist(), (t["rew"] / return_std).tolist()
             nxt, acc, adv = (v[-1] if t["truncated"] else 0.0), 0.0, [0.0] * len(rew)
             for i in range(len(rew) - 1, -1, -1):
                 acc = rew[i] + GAMMA * nxt - v[i] + GAMMA * LAMBDA * acc
                 adv[i], nxt = acc, v[i]
-            adv = torch.tensor(adv)
-            rows.append((obs, torch.from_numpy(t["act"]), torch.from_numpy(t["logp"]), adv, adv + values[:-1]))
+            adv = torch.tensor(adv, device=DEVICE)
+            rows.append((obs, torch.from_numpy(t["act"]).to(DEVICE), torch.from_numpy(t["logp"]).to(DEVICE),
+                         adv, adv + values[:-1]))
         obs, act, logp, adv, target = (torch.cat(c) for c in zip(*rows))
         size = max(1, len(obs) // UPDATES_PER_EPOCH)
         for _ in range(epochs):
-            for idx in torch.randperm(len(obs)).split(size):
+            for idx in torch.randperm(len(obs), device=DEVICE).split(size):
                 if len(idx) < size:
                     continue
                 a = adv[idx]
                 a = (a - a.mean()) / (a.std() + 1e-8)
-                log_probs = torch.log_softmax(self.net.actor(obs[idx]), dim=-1)
+                log_probs = torch.log_softmax(net.actor(obs[idx]), dim=-1)
                 ratio = torch.exp(log_probs.gather(-1, act[idx, None]).squeeze(-1) - logp[idx])
                 policy_loss = -torch.min(ratio * a, ratio.clamp(1 - CLIP, 1 + CLIP) * a).mean()
                 entropy = -(log_probs.exp() * log_probs).sum(-1).mean()
-                value_loss = nn.functional.mse_loss(self.net.critic(obs[idx]).squeeze(-1), target[idx])
+                value_loss = nn.functional.mse_loss(net.critic(obs[idx]).squeeze(-1), target[idx])
                 self.optimizer.zero_grad()
                 (policy_loss - ent_coef * entropy + value_loss).backward()
-                nn.utils.clip_grad_norm_(self.net.parameters(), MAX_GRAD_NORM)
+                nn.utils.clip_grad_norm_(net.parameters(), MAX_GRAD_NORM)
                 self.optimizer.step()
+        if net is not self.net:
+            self.net.load_state_dict(net.state_dict())  # copies back to the CPU
