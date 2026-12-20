@@ -52,47 +52,56 @@ def new_net() -> Net:
 
 
 class Player:
-    """Plays the current bot against itself in one simulated arena."""
+    """Plays the current bot against itself in `arenas` simulated arenas at
+    once. Every car in every arena gets its move from one network call: one
+    call per car costs ~120 us, while 32 cars in one call cost ~15 us each."""
 
-    def __init__(self, seed: int):
+    def __init__(self, seed: int, arenas: int = 1):
         np.random.seed(seed % 2**32)
         torch.manual_seed(seed)
-        self.env = build_env()
-        self.obs = self.env.reset()
+        self.envs = [build_env() for _ in range(arenas)]
+        self.obs = [env.reset() for env in self.envs]
 
-    def _fresh(self):
-        return {a: ([], [], [], []) for a in self.obs}
+    @staticmethod
+    def _fresh(obs: dict) -> dict:
+        return {a: ([], [], [], []) for a in obs}
 
     @torch.no_grad()
     def play(self, net: Net, seconds: float, max_timesteps: int, should_stop=lambda: False) -> list[dict]:
-        trajectories, current, steps = [], self._fresh(), 0
+        trajectories, steps = [], 0
+        current = [self._fresh(o) for o in self.obs]
         deadline = time.monotonic() + seconds
         while True:
-            agents = list(self.obs)
-            x = np.asarray([self.obs[a] for a in agents], dtype=np.float32)
+            cars = [(k, a) for k, o in enumerate(self.obs) for a in o]
+            x = np.asarray([self.obs[k][a] for k, a in cars], dtype=np.float32)
             log_probs = torch.log_softmax(net.actor(torch.from_numpy(x)), dim=-1)
             actions = torch.multinomial(log_probs.exp(), 1)
             chosen = log_probs.gather(-1, actions).squeeze(-1).tolist()
             actions = actions.numpy()
-            nxt, rewards, terminated, truncated = self.env.step({a: actions[i] for i, a in enumerate(agents)})
-            for i, a in enumerate(agents):
-                obs, act, logp, rew = current[a]
-                obs.append(x[i]); act.append(int(actions[i, 0])); logp.append(chosen[i]); rew.append(float(rewards[a]))
-            steps += len(agents)
-            over = all(terminated[a] or truncated[a] for a in agents)
+            by_arena = [{} for _ in self.envs]
+            for i, (k, a) in enumerate(cars):
+                by_arena[k][a] = i
+            steps += len(cars)
             done = steps >= max_timesteps or time.monotonic() >= deadline or should_stop()
-            if over or done:
-                for a in agents:
-                    obs, act, logp, rew = current[a]
-                    trajectories.append({
-                        "obs": np.asarray(obs, np.float32), "act": np.asarray(act, np.int64),
-                        "logp": np.asarray(logp, np.float32), "rew": np.asarray(rew, np.float32),
-                        "final": np.asarray(nxt[a], np.float32),
-                        "truncated": bool(truncated[a]) if over else True,
-                    })
-            self.obs = self.env.reset() if over else nxt
-            if over:
-                current = self._fresh()
+            for k, env in enumerate(self.envs):
+                idx = by_arena[k]
+                nxt, rewards, terminated, truncated = env.step({a: actions[i] for a, i in idx.items()})
+                for a, i in idx.items():
+                    obs, act, logp, rew = current[k][a]
+                    obs.append(x[i]); act.append(int(actions[i, 0])); logp.append(chosen[i]); rew.append(float(rewards[a]))
+                over = all(terminated[a] or truncated[a] for a in idx)
+                if over or done:
+                    for a in idx:
+                        obs, act, logp, rew = current[k][a]
+                        trajectories.append({
+                            "obs": np.asarray(obs, np.float32), "act": np.asarray(act, np.int64),
+                            "logp": np.asarray(logp, np.float32), "rew": np.asarray(rew, np.float32),
+                            "final": np.asarray(nxt[a], np.float32),
+                            "truncated": bool(truncated[a]) if over else True,
+                        })
+                self.obs[k] = env.reset() if over else nxt
+                if over:
+                    current[k] = self._fresh(self.obs[k])
             if done:
                 return trajectories
 

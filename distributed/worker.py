@@ -66,9 +66,9 @@ Note: names can't be remembered right now, because the command is missing
 # ---------------------------------------------------------------- playing
 
 
-def player_process(conn, stop_early, seed):
+def player_process(conn, stop_early, seed, arenas):
     torch.set_num_threads(1)
-    net, player = new_net(), Player(seed)
+    net, player = new_net(), Player(seed, arenas)
     while True:
         try:
             job = conn.recv()
@@ -79,13 +79,13 @@ def player_process(conn, stop_early, seed):
 
 
 class Players:
-    def __init__(self, count: int):
+    def __init__(self, count: int, arenas: int = 1):
         ctx = mp.get_context("spawn")
         self.stop_early = ctx.Event()
         self.conns, self.procs = [], []
         for _ in range(count):
             ours, theirs = ctx.Pipe()
-            proc = ctx.Process(target=player_process, args=(theirs, self.stop_early, uuid.uuid4().int % 2**31), daemon=True)
+            proc = ctx.Process(target=player_process, args=(theirs, self.stop_early, uuid.uuid4().int % 2**31, arenas), daemon=True)
             proc.start()
             theirs.close()  # so a dead player shows up as EOFError here
             self.conns.append(ours)
@@ -113,10 +113,11 @@ class Stopped(Exception):
 class Contributor(threading.Thread):
     """Does the rounds; the main thread only shows the screen."""
 
-    def __init__(self, server: str, user: str, machine: str, processes: int, token: str, quiet: bool):
+    def __init__(self, server: str, user: str, machine: str, processes: int, token: str, quiet: bool, arenas: int = 16):
         super().__init__(daemon=True)
         self.server, self.user, self.machine, self.token, self.quiet = server, user, machine, token, quiet
         self.processes = processes
+        self.arenas = arenas
         self.session = requests.Session()
         self.pause, self.drain = threading.Event(), threading.Event()
         self.error: BaseException | None = None
@@ -135,7 +136,7 @@ class Contributor(threading.Thread):
     def run(self):
         players = None
         try:
-            players = Players(self.processes)
+            players = Players(self.processes, self.arenas)
             self._loop(players)
         except Stopped:
             pass
@@ -372,6 +373,7 @@ def main():
     who.add_argument("-user", "--user", "--name", dest="user", metavar="NAME", help="your leaderboard name; remembered for next time")
     who.add_argument("-anon", "-anonymous", "--anon", "--anonymous", dest="anonymous", action="store_true", help="contribute without a name")
     p.add_argument("--processes", type=int, default=os.cpu_count() or 1, help="cores to use (default: all)")
+    p.add_argument("--arenas", type=int, default=16, help="arenas per process; their moves are chosen together (default: 16)")
     p.add_argument("--server", default=DEFAULT_SERVER, help=argparse.SUPPRESS)
     p.add_argument("--no-auto-update", action="store_true", default=bool(os.environ.get("RLBOT_NO_AUTO_UPDATE")),
                    help="never switch to a newer version while running")
@@ -381,6 +383,8 @@ def main():
         return self_test()
     if args.processes < 1:
         p.error("--processes must be at least 1")
+    if args.arenas < 1:
+        p.error("--arenas must be at least 1")
 
     try:
         user, source = settings.resolve_user(args.user, args.anonymous)
@@ -401,7 +405,7 @@ def main():
     print(f"Contributing as '{user}'{' (remembered from last time)' if source == 'saved' else ''} "
           f"with {args.processes} process(es), learning on {device_name()}...", flush=True)
 
-    c = Contributor(server, user, settings.machine_id(), args.processes, os.environ.get("CSBOT_TOKEN", ""), quiet=with_screen)
+    c = Contributor(server, user, settings.machine_id(), args.processes, os.environ.get("CSBOT_TOKEN", ""), quiet=with_screen, arenas=args.arenas)
     update_state: dict = {}
     if not args.no_auto_update:
         threading.Thread(target=watch_for_update, args=(server, update_state, c.say), daemon=True).start()
