@@ -127,5 +127,24 @@ class ScreeningTest(unittest.TestCase):
         self.assertLess(share, 0.42)
 
 
+class LateResultTest(unittest.TestCase):
+    def test_late_machine_is_waited_for(self):
+        import threading, time
+        from collections import OrderedDict
+        import torch
+        import coordinator, wire
+        c = coordinator.Coordinator.__new__(coordinator.Coordinator)
+        c.lock, c.machines, c.seen, c.late = threading.Lock(), {}, OrderedDict(), {}
+        c.weights, c.round, c.published_at = np.zeros(4, np.float32), 100, {100: time.time()}
+        msg = {"user": "slow", "machine": "a" * 32, "result_id": "b" * 32, "base_round": 90, "timesteps": 600_000,
+               "seconds": 80.0, "return_std": 1.0, "reward": 0.0, "delta": torch.zeros(4)}
+        self.assertEqual(c._active_machines(), 0)
+        with self.assertRaisesRegex(coordinator.Rejected, "too old: 10"):
+            c.accept(wire.dump(msg))
+        self.assertEqual(c._active_machines(), 1)
+        c.machines["a" * 32] = {"blocked": True}
+        self.assertEqual(c._active_machines(), 0)
+
+
 if __name__ == "__main__":
     unittest.main()

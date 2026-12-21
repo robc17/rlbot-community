@@ -135,6 +135,7 @@ class Coordinator:
             np.save(self._p("situations.npy"), obs[:: max(1, len(obs) // 4000)])
         self.screener = Screener(actor_size, enforce, self._behaviour_change)
         self.published_at: dict[int, float] = {}
+        self.late: dict[str, float] = {}  # machine -> when its last too-old result came in
         self.guard: subprocess.Popen | None = None
         self.guard_round = 0
         for name in ("good.pt", "first.pt"):
@@ -203,10 +204,13 @@ class Coordinator:
             if rid in self.seen:
                 return {"points": self.points.of(user), "duplicate": True}
             staleness = self.round - base
+            if staleness > MAX_STALENESS:
+                # Still count it as active, so merges wait for it. Otherwise a slow machine
+                # that falls behind once is never waited for, and stays too late forever.
+                self.late[machine] = now
+                raise Rejected(409, f"too old: {staleness} versions behind")
             if staleness < 0 or base not in self.published_at:
                 raise Rejected(409, "based on a version this server doesn't know")
-            if staleness > MAX_STALENESS:
-                raise Rejected(409, f"too old: {staleness} versions behind")
             self.seen[rid] = None
             if len(self.seen) > REMEMBERED_RESULTS:
                 self.seen.popitem(last=False)
@@ -254,7 +258,9 @@ class Coordinator:
     def _active_machines(self) -> int:
         now = time.time()
         with self.lock:
-            return sum(now - m.get("last_seen", 0) < ACTIVE_SECONDS and not m.get("blocked") for m in self.machines.values())
+            self.late = {k: t for k, t in self.late.items() if now - t < ACTIVE_SECONDS}
+            active = {k for k, m in self.machines.items() if now - m.get("last_seen", 0) < ACTIVE_SECONDS}
+            return sum(not self.machines.get(k, {}).get("blocked") for k in active | set(self.late))
 
     def run_forever(self):
         pending: list[Result] = []
