@@ -2,5 +2,5 @@
 volunteers. Bump DEPS_VERSION too when the Dockerfile's installed packages
 change: that can't be updated from inside a running container, so those
 volunteers are asked to restart instead."""
-WORKER_VERSION = 7
+WORKER_VERSION = 8
 DEPS_VERSION = 1

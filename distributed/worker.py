@@ -92,7 +92,8 @@ def hardware(processes: int, arenas: int) -> dict:
     if not cpu:
         import platform
         cpu = platform.processor()
-    return {"cores": len(cores) or threads, "threads": threads, "processes": processes, "arenas": arenas,
+    sockets = len({phys for phys, _ in cores if phys is not None})
+    return {"cores": len(cores) or threads, "threads": threads, "sockets": sockets or 1, "processes": processes, "arenas": arenas,
             "cpu": cpu[:100], "gpu": DEVICE.type == "cuda", "device": device_name()[:80],
             "os": sys.platform, "worker_version": WORKER_VERSION}
 

@@ -292,7 +292,10 @@ class Dashboard:
         def hw_totals(ms):
             known = [m["hw"] for m in ms.values() if m.get("hw")]
             gpus = Counter(h.get("device") for h in known if h.get("gpu"))
-            cpus = Counter(h.get("cpu") for h in known if h.get("cpu"))
+            cpus = Counter()  # chips, not machines: a two-socket server has two (worker 8+ says how many)
+            for h in known:
+                if h.get("cpu"):
+                    cpus[h["cpu"]] += h.get("sockets", 1)
             return {"machines": len(ms), "reporting": len(known),
                     "cores": sum(h.get("cores", 0) for h in known), "threads": sum(h.get("threads", 0) for h in known),
                     "processes": sum(h.get("processes", 0) for h in known),
