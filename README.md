@@ -130,14 +130,14 @@ Everything that runs, on your machine and on the server, is in this repo:
 ## Stats
 
 <!-- STATS:START -->
-**1** machines contributing right now, **4** so far.
+**2** machines contributing right now, **4** so far.
 
 | # | Contributor | Points | Hours | Days in a row |
 |---|---|---|---|---|
-| 1 | `helper` | 1,322 | 95 | 6 |
-| 2 | `bud` | 121 | 8 | 2 |
+| 1 | `helper` | 1,343 | 97 | 6 |
+| 2 | `bud` | 134 | 9 | 2 |
 
-_Last updated: 2026-12-21 12:36 UTC_
+_Last updated: 2026-12-21 14:36 UTC_
 <!-- STATS:END -->
 
 ## Using the trained weights
