@@ -37,7 +37,7 @@ from screening import Result, Screener
 from settings import valid_name
 
 # Sent with the bot, so they can be tuned without updating every worker.
-WORK = {"play_seconds": 45.0, "max_timesteps": 1_000_000, "epochs": 4, "lr": 1e-3, "ent_coef": 0.01}
+WORK = {"play_seconds": 45.0, "max_timesteps": 1_000_000, "epochs": 4, "lr": 3e-4, "ent_coef": 0.01}
 MIN_TIMESTEPS = 5_000
 MAX_STALENESS = 4  # merges since the sender's copy was handed out
 MERGE_WAIT_SECONDS = 40  # longest a finished result waits for others
@@ -46,6 +46,31 @@ STRIKES_TO_BLOCK, STRIKE_WINDOW_SECONDS = 3, 24 * 3600
 FLAGGED_KEPT = 200
 CHECKPOINTS_KEPT = 5
 REMEMBERED_RESULTS = 10_000
+# The public dashboard: static files from web/, live.json written by dashboard.py.
+WEB_FILES = {"/": "index.html", "/index.html": "index.html", "/app.js": "app.js", "/style.css": "style.css",
+             "/favicon.svg": "favicon.svg"}
+WEB_TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
+             ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".json": "application/json"}
+HW_INTS = {"cores": 4096, "threads": 8192, "processes": 8192, "arenas": 1024, "worker_version": 10_000}
+HW_STRS = {"device": 80, "cpu": 100, "os": 40}
+
+
+def clean_hw(hw) -> dict | None:
+    """The hardware summary a worker sends (worker 7+), reduced to known fields and sane values."""
+    if not isinstance(hw, dict):
+        return None
+    out = {}
+    for k, hi in HW_INTS.items():
+        v = hw.get(k)
+        if isinstance(v, int) and not isinstance(v, bool) and 0 < v <= hi:
+            out[k] = v
+    for k, n in HW_STRS.items():
+        v = hw.get(k)
+        if isinstance(v, str) and v.strip():
+            out[k] = re.sub(r"[^\w .,()@+/-]", "", v)[:n].strip()
+    if isinstance(hw.get("gpu"), bool):
+        out["gpu"] = hw["gpu"]
+    return out or None
 
 
 def write_json(path: str, data):
@@ -157,6 +182,7 @@ class Coordinator:
             std, reward = float(msg["return_std"]), float(msg["reward"])
             delta = msg["delta"]
             token = str(msg.get("token", ""))
+            hw = clean_hw(msg.get("hw"))
         except Exception as e:
             raise Rejected(400, f"unreadable result: {e}")
         if not valid_name(user) or not re.fullmatch(r"[0-9a-f]{32}", machine) or not re.fullmatch(r"[0-9a-f]{32}", rid):
@@ -193,6 +219,8 @@ class Coordinator:
                 meta={"seconds": seconds, "return_std": std, "reward": reward, "at": now, "base": base, "id": rid})
             self.machines.setdefault(machine, {"accepted": 0, "strikes": []}).update(
                 user=user, last_seen=now, trusted=result.trusted)
+            if hw:
+                self.machines[machine]["hw"] = hw
         self.incoming.put(result)
         return {"points": self.points.of(user)}
 
@@ -399,10 +427,31 @@ def make_handler(c: Coordinator):
                 self._send(200, body)
             elif self.path == "/stats":
                 self._send(200, c.stats())
+            elif self.path.split("?")[0] in WEB_FILES or self.path.split("?")[0] == "/live.json":
+                self._web(self.path.split("?")[0])
             elif self.path == "/policy":
                 self._send(410, {"error": "This worker is too old. Please run the docker command from the README again."})
             else:
                 self._send(404, {"error": "not found"})
+
+        def _web(self, path: str):
+            if path == "/live.json":
+                full = c._p(os.path.join("web", "live.json"))
+            else:
+                full = os.path.join(HERE, "web", WEB_FILES[path])
+            try:
+                with open(full, "rb") as f:
+                    body = f.read()
+            except OSError:
+                self._send(404, {"error": "not found"})
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", WEB_TYPES.get(os.path.splitext(full)[1], "application/octet-stream"))
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-cache" if path == "/live.json" else "max-age=300")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            self.wfile.write(body)
 
         def do_POST(self):
             try:

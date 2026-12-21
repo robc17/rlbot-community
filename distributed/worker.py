@@ -63,6 +63,40 @@ Note: names can't be remembered right now, because the command is missing
 """
 
 
+# ---------------------------------------------------------------- hardware
+
+
+def hardware(processes: int, arenas: int) -> dict:
+    """What this computer is, for the server's public totals (cores, GPUs). No names or addresses."""
+    threads = os.cpu_count() or 1
+    cpu, cores = "", set()
+    try:
+        with open("/proc/cpuinfo") as f:
+            phys = core = None
+            for line in f:
+                key, _, value = line.partition(":")
+                key, value = key.strip(), value.strip()
+                if key == "model name" and not cpu:
+                    cpu = value
+                elif key == "physical id":
+                    phys = value
+                elif key == "core id":
+                    core = value
+                elif not key and core is not None:
+                    cores.add((phys, core))
+                    phys = core = None
+            if core is not None:
+                cores.add((phys, core))
+    except OSError:
+        pass
+    if not cpu:
+        import platform
+        cpu = platform.processor()
+    return {"cores": len(cores) or threads, "threads": threads, "processes": processes, "arenas": arenas,
+            "cpu": cpu[:100], "gpu": DEVICE.type == "cuda", "device": device_name()[:80],
+            "os": sys.platform, "worker_version": WORKER_VERSION}
+
+
 # ---------------------------------------------------------------- playing
 
 
@@ -125,6 +159,7 @@ class Contributor(threading.Thread):
         super().__init__(daemon=True)
         # With a GPU, learn from one round's matches while the cores play the next.
         self.overlap = overlap and DEVICE.type == "cuda"
+        self.hw = hardware(processes, arenas)
         self.server, self.user, self.machine, self.token, self.quiet = server, user, machine, token, quiet
         self.processes = processes
         self.arenas = arenas
@@ -279,7 +314,7 @@ class Contributor(threading.Thread):
             "user": self.user, "machine": self.machine, "token": self.token, "result_id": uuid.uuid4().hex,
             "base_round": done["round"], "timesteps": done["timesteps"], "seconds": seconds,
             "return_std": std, "reward": float(np.mean(np.concatenate([t["rew"] for t in trajectories]))),
-            "delta": delta}
+            "delta": delta, "hw": self.hw}
         if self.send(result):
             self.sent += 1
             self.timesteps += done["timesteps"]

@@ -12,6 +12,8 @@ username and earn points on the leaderboard below.
 
 The latest version of the bot (CSBot) is automatically released every 2 hours.
 
+**Watch it train live: http://rlbot.playit.plus:54664/** (speed, check matches, contributors, hardware, and a log of what the server is doing and why).
+
 ## Play against it
 
 Every release includes **[`CSBot.zip`](https://github.com/robc17/rlbot-community/releases/latest/download/CSBot.zip)**,

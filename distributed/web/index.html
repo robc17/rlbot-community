@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CSBot training server</title>
+<meta name="description" content="Live view of a community-powered Rocket League bot: volunteers donate CPU and GPU time to train one 1v1 bot.">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="wrap top-row">
+    <div>
+      <h1>CSBot training server</h1>
+      <p class="sub">One 1v1 Rocket League bot, trained by volunteers' computers. This page shows what the server is doing, live.</p>
+    </div>
+    <div class="live" id="live" role="status"><span class="dot"></span><span id="live-text">Loading…</span></div>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="now card" aria-labelledby="now-h">
+    <h2 id="now-h" class="visually-hidden">Right now</h2>
+    <p id="now-text" class="now-text">Loading the latest numbers…</p>
+  </section>
+
+  <section aria-labelledby="hero-h">
+    <h2 id="hero-h" class="visually-hidden">Headline numbers</h2>
+    <div class="tiles" id="tiles"></div>
+  </section>
+
+  <section class="card" aria-labelledby="speed-h">
+    <div class="card-head">
+      <div>
+        <h2 id="speed-h">Training speed</h2>
+        <p class="note">Steps of play per second, hourly, by contributor. A step is one car making one move; 30 steps are one second of a 1v1 game.</p>
+      </div>
+      <div class="seg" role="group" aria-label="Time range" id="range">
+        <button data-range="24" type="button">24 h</button>
+        <button data-range="72" type="button">3 days</button>
+        <button data-range="0" type="button" aria-pressed="true">All</button>
+      </div>
+    </div>
+    <div class="legend" id="speed-legend"></div>
+    <div class="chart" id="speed-chart"></div>
+    <details class="table-view"><summary>Table view</summary><div id="speed-table"></div></details>
+  </section>
+
+  <div class="grid2">
+    <section class="card" aria-labelledby="recent-h">
+      <h2 id="recent-h">The last 3 hours</h2>
+      <p class="note">Steps per second in 5-minute slices.</p>
+      <div class="chart short" id="recent-chart"></div>
+    </section>
+    <section class="card" aria-labelledby="machines-h">
+      <h2 id="machines-h">Machines contributing</h2>
+      <p class="note">Different machines that sent results each hour.</p>
+      <div class="chart short" id="machines-chart"></div>
+    </section>
+  </div>
+
+  <section class="card" aria-labelledby="checks-h">
+    <h2 id="checks-h">Is it getting better? Check matches</h2>
+    <p class="note">Every 100 rounds the current bot plays 200 short games against the bot from the previous check. Bars show the new bot's share of the goals, above or below an even 50%. A result far below 50% rolls the bot back.</p>
+    <div class="legend" id="checks-legend"></div>
+    <div class="chart" id="checks-chart"></div>
+    <details class="table-view"><summary>Table view</summary><div id="checks-table"></div></details>
+  </section>
+
+  <div class="grid2">
+    <section class="card" aria-labelledby="reward-h">
+      <h2 id="reward-h">Average training reward</h2>
+      <p class="note">Per step, hourly. The reward is the bot's training signal: mostly goals, plus a little for moving the ball toward the goal, touching it, and getting to and facing it. Playing itself, the bot scores as often as it concedes, so a level line is normal.</p>
+      <div class="chart short" id="reward-chart"></div>
+    </section>
+    <section class="card" aria-labelledby="kl-h">
+      <h2 id="kl-h">How much each result changes the bot</h2>
+      <p class="note">Hourly average change in the bot's choices from one result (KL divergence, on situations from recent check matches). Big jumps get a result flagged.</p>
+      <div class="chart short" id="kl-chart"></div>
+    </section>
+  </div>
+
+  <div class="grid2">
+    <section class="card" aria-labelledby="who-h">
+      <h2 id="who-h">Contributors</h2>
+      <p class="note">All play since the log began. Points: 10 an hour, plus up to 5 more for speed; the project server isn't ranked.</p>
+      <div id="who"></div>
+    </section>
+    <section class="card" aria-labelledby="hw-h">
+      <h2 id="hw-h">Hardware</h2>
+      <p class="note" id="hw-note"></p>
+      <div id="hw"></div>
+    </section>
+  </div>
+
+  <section class="card" aria-labelledby="nerd-h">
+    <h2 id="nerd-h">Numbers for nerds</h2>
+    <dl class="nerd" id="nerd"></dl>
+  </section>
+
+  <section class="card" aria-labelledby="log-h">
+    <div class="card-head">
+      <div>
+        <h2 id="log-h">What the server has been doing, and why</h2>
+        <p class="note">Newest first. Built from the server's own records every 30 seconds.</p>
+      </div>
+      <div class="seg" role="group" aria-label="Show" id="log-filter">
+        <button data-kind="all" type="button" aria-pressed="true">All</button>
+        <button data-kind="check" type="button">Checks</button>
+        <button data-kind="machines" type="button">Machines</button>
+        <button data-kind="summary" type="button">Hourly</button>
+        <button data-kind="milestone" type="button">Milestones</button>
+        <button data-kind="problem" type="button">Problems</button>
+      </div>
+    </div>
+    <ol class="log" id="log"></ol>
+    <button type="button" class="more" id="log-more">Show more</button>
+  </section>
+
+  <section class="card how" aria-labelledby="how-h">
+    <h2 id="how-h">How it works</h2>
+    <ol class="steps">
+      <li><b>Play.</b> Each volunteer's computer downloads the current bot and plays it against itself in RocketSim, a Rocket League physics simulation that runs far faster than the game, 16 matches per core at once.</li>
+      <li><b>Learn.</b> It learns from those matches with PPO (on its GPU if it has one, while the next matches already play) and works out how the bot should change.</li>
+      <li><b>Check.</b> The server compares every change with the others: one that's far bigger than usual, or changes the bot's behaviour far more, is left out.</li>
+      <li><b>Merge.</b> It averages the good changes into the bot and hands the new version out. That's one round, every 15–20 seconds right now.</li>
+      <li><b>Guard.</b> Every 100 rounds a check match makes sure the bot isn't getting worse; if it clearly is, the server rolls it back.</li>
+    </ol>
+    <h3>Join in</h3>
+    <p>With Docker installed, one command contributes your computer (it uses all cores; stop it any time with Ctrl+C):</p>
+    <pre><code>docker run --rm -it --pull=always -v csbot:/data ghcr.io/robc17/rlbot-worker-cpu:latest -user YOUR_NAME</code></pre>
+    <p>Have an NVIDIA GPU? Use <code>--gpus all</code> and the <code>rlbot-worker-gpu</code> image. Details, the source code and the latest bot to play against are on <a href="https://github.com/robc17/rlbot-community">GitHub</a>.</p>
+  </section>
+</main>
+
+<footer class="wrap foot">
+  <p>Updated every 30 seconds. Times are in your time zone. <a href="/live.json">Raw data (JSON)</a>.</p>
+</footer>
+<div class="tip" id="tip" role="tooltip" hidden></div>
+<script src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+[Unit]
+Description=CSBot public dashboard data (rebuilds swarm/web/live.json every 30 s for the coordinator to serve)
+After=rlbot-distributed-server.service
+
+[Service]
+Type=simple
+User=bud
+WorkingDirectory=/home/bud/rlbot-training/distributed
+Environment=OMP_NUM_THREADS=1
+Nice=10
+ExecStart=/home/bud/rlbot-training/venv/bin/python3 -u dashboard.py --folder /home/bud/rlbot-training/swarm
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target
