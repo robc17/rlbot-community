@@ -6,7 +6,7 @@
 <title>CSBot training server</title>
 <meta name="description" content="Live view of a community-powered Rocket League bot: volunteers donate CPU and GPU time to train one 1v1 bot.">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/style.css?v=2">
+<link rel="stylesheet" href="/style.css?v=3">
 </head>
 <body>
 <header class="top">
@@ -59,7 +59,7 @@
 
   <section class="card" aria-labelledby="checks-h">
     <h2 id="checks-h">Is it getting better? Check matches</h2>
-    <p class="note">Every 100 rounds the current bot plays 200 short games against the bot from the previous check. Bars show the new bot's share of the goals, above or below an even 50%. A result far below 50% rolls the bot back.</p>
+    <p class="note">Every 100 rounds the current bot plays 200 short games against the bot from the previous check. Bars show the new bot's share of the goals, above or below an even 50%. A close loss is kept, since that can be luck. After a loss far beyond luck, the new bot is discarded and training goes back to the previous one.</p>
     <div class="legend" id="checks-legend"></div>
     <div class="chart" id="checks-chart"></div>
     <details class="table-view"><summary>Table view</summary><div id="checks-table"></div></details>
@@ -135,6 +135,6 @@
   <p>Updated every 30 seconds. Times are in your time zone. <a href="/live.json">Raw data (JSON)</a>.</p>
 </footer>
 <div class="tip" id="tip" role="tooltip" hidden></div>
-<script src="/app.js?v=2"></script>
+<script src="/app.js?v=3"></script>
 </body>
 </html>

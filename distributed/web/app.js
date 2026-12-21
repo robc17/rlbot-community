@@ -166,6 +166,9 @@ function timeChart(box, points, names, { stacked = false, yFmt = big, tipFmt = v
 }
 
 // Check matches: the new bot's share of goals, as bars up or down from an even 50%.
+const checkResult = c => c.rolled_back ? "discarded" : c.new > c.old ? "won" : c.new === c.old ? "tied" : "lost";
+const checkColor = c => css({ won: "--won", lost: "--lost", tied: "--axis", discarded: "--discarded" }[checkResult(c)]);
+
 function checksChart(box, checks) {
   if (!checks.length) return emptyChart(box, "No check matches yet");
   const share = c => 100 * c.new / Math.max(1, c.new + c.old);
@@ -181,15 +184,14 @@ function checksChart(box, checks) {
   checks.forEach((c, i) => {
     const s = share(c), up = s >= 50;
     const y0 = f.y(50), y1 = f.y(s), h = Math.max(1, Math.abs(y1 - y0));
-    const color = c.rolled_back ? css("--critical") : up ? css("--pos") : css("--neg");
-    el("rect", { x: x(i) - bw / 2, y: up ? y1 : y0, width: bw, height: h, rx: Math.min(3, bw / 2), fill: color }, f.svg);
+    el("rect", { x: x(i) - bw / 2, y: up ? y1 : y0, width: bw, height: h, rx: Math.min(3, bw / 2), fill: checkColor(c) }, f.svg);
     const hit = el("rect", { x: x(i) - slot / 2, y: f.m.t, width: slot, height: f.H - f.m.t - f.m.b, fill: "transparent" }, f.svg);
     hit.addEventListener("pointermove", ev => showTip(ev.clientX, ev.clientY,
       `<div class="t">Round ${c.round} · ${esc(when(c.t))}</div>
        <div class="row"><span>New bot</span><b>${c.new} goals</b></div>
        <div class="row"><span>Previous bot</span><b>${c.old} goals</b></div>
        <div class="row"><span>Share</span><b>${s.toFixed(1)}%</b></div>
-       ${c.rolled_back ? "<div><b>Rolled back</b></div>" : ""}`));
+       <div><b>New bot ${checkResult(c)}</b></div>`));
     hit.addEventListener("pointerleave", hideTip);
   });
 }
@@ -209,7 +211,7 @@ function renderTiles(s, d) {
     ["Machines online", nf.format(s.machines_active), `${s.machines_day} in the last 24 h · ${s.machines_ever} ever`],
     ["CPU cores online", hwNow.reporting ? nf.format(hwNow.cores) : "–",
       hwNow.reporting ? `${nf.format(hwNow.threads)} threads · ${hwNow.gpus.reduce((a, g) => a + g.count, 0)} GPU(s)` : "waiting for worker 7 reports"],
-    ["Check matches won", `${s.check_wins} of ${s.checks}`, `${s.rollbacks} rollback${s.rollbacks === 1 ? "" : "s"} · goals ${nf.format(s.check_goals_new)}–${nf.format(s.check_goals_old)}`],
+    ["Check matches won", `${s.check_wins} of ${s.checks}`, `${s.rollbacks} discarded · goals ${nf.format(s.check_goals_new)}–${nf.format(s.check_goals_old)}`],
   ];
   document.getElementById("tiles").innerHTML = tiles.map(([l, v, f]) =>
     `<div class="tile"><div class="label">${esc(l)}</div><div class="value">${esc(v)}</div><div class="foot">${esc(f)}</div></div>`).join("");
@@ -249,10 +251,10 @@ function renderSmall(d) {
 }
 
 function renderChecks(d) {
-  legend("checks-legend", [["New bot ahead", css("--pos")], ["New bot behind", css("--neg")], ["Rolled back", css("--critical")]]);
+  legend("checks-legend", [["New bot won", css("--won")], ["New bot lost", css("--lost")], ["New bot discarded", css("--discarded")]]);
   checksChart(document.getElementById("checks-chart"), d.checks);
   document.getElementById("checks-table").innerHTML = `<table><thead><tr><th>When</th><th class="num">Round</th><th class="num">New</th><th class="num">Previous</th><th>Result</th></tr></thead><tbody>${
-    d.checks.slice().reverse().map(c => `<tr><td>${esc(when(c.t))}</td><td class="num">${c.round}</td><td class="num">${c.new}</td><td class="num">${c.old}</td><td>${c.rolled_back ? "rolled back" : c.new > c.old ? "better" : c.new === c.old ? "even" : "kept"}</td></tr>`).join("")}</tbody></table>`;
+    d.checks.slice().reverse().map(c => `<tr><td>${esc(when(c.t))}</td><td class="num">${c.round}</td><td class="num">${c.new}</td><td class="num">${c.old}</td><td>${checkResult(c)}</td></tr>`).join("")}</tbody></table>`;
 }
 
 function renderWho(d) {
