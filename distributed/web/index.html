@@ -6,23 +6,20 @@
 <title>CSBot training server</title>
 <meta name="description" content="Live view of a community-powered Rocket League bot: volunteers donate CPU and GPU time to train one 1v1 bot.">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/style.css?v=2">
 </head>
 <body>
 <header class="top">
   <div class="wrap top-row">
-    <div>
-      <h1>CSBot training server</h1>
-      <p class="sub">One 1v1 Rocket League bot, trained by volunteers' computers. This page shows what the server is doing, live.</p>
-    </div>
+    <h1><img class="logo" src="/logo.png" width="474" height="224" alt="CSBot training server"></h1>
     <div class="live" id="live" role="status"><span class="dot"></span><span id="live-text">Loading…</span></div>
   </div>
 </header>
 
 <main class="wrap">
-  <section class="now card" aria-labelledby="now-h">
-    <h2 id="now-h" class="visually-hidden">Right now</h2>
-    <p id="now-text" class="now-text">Loading the latest numbers…</p>
+  <section class="now card" aria-labelledby="about-h">
+    <h2 id="about-h" class="visually-hidden">About</h2>
+    <p class="now-text">An open-source, crowdsourced distributed computing platform for training Rocket League bots by coordinating volunteer-contributed CPU and GPU resources across participating machines.</p>
   </section>
 
   <section aria-labelledby="hero-h">
@@ -138,6 +135,6 @@
   <p>Updated every 30 seconds. Times are in your time zone. <a href="/live.json">Raw data (JSON)</a>.</p>
 </footer>
 <div class="tip" id="tip" role="tooltip" hidden></div>
-<script src="/app.js"></script>
+<script src="/app.js?v=2"></script>
 </body>
 </html>

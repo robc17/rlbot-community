@@ -41,10 +41,11 @@ a { color: var(--accent); }
 .wrap { max-width: 1180px; margin: 0 auto; padding: 0 20px; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
-.top { background: var(--surface); border-bottom: 1px solid var(--border); padding: 22px 0 18px; margin-bottom: 20px; }
+/* Always dark: the logo's lettering is white. */
+.top { --surface: #191919; --text: #efefef; --text-2: #9c9c9c; --axis: #474747; --border: rgba(255, 255, 255, 0.10); color: var(--text); background: var(--surface); border-bottom: 1px solid var(--border); padding: 22px 0 18px; margin-bottom: 20px; }
 .top-row { display: flex; gap: 20px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
-h1 { font-size: 26px; margin: 0 0 4px; letter-spacing: -0.01em; }
-.sub { margin: 0; color: var(--text-2); max-width: 640px; }
+h1 { margin: 0; line-height: 0; }
+.logo { height: 120px; width: auto; max-width: 100%; }
 .live { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--border); color: var(--text-2); font-size: 13px; white-space: nowrap; }
 .live .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--axis); }
 .live.ok .dot { background: var(--good); box-shadow: 0 0 0 0 var(--good); animation: pulse 2s infinite; }
@@ -103,10 +104,11 @@ th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--grid
 th { color: var(--text-2); font-weight: 500; position: sticky; top: 0; background: var(--surface); }
 td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 
-.badge { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--border); color: var(--text-2); margin-left: 6px; vertical-align: 1px; }
-.on { color: var(--good-text); font-weight: 600; }
+.on-key { color: var(--good-text); font-weight: 600; font-size: 13px; }
+.on-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--good); margin-right: 7px; }
+.on-for { white-space: nowrap; }
 
-.bars .bar { display: grid; grid-template-columns: minmax(110px, 1.3fr) 3fr auto; gap: 10px; align-items: center; margin: 6px 0; font-size: 13px; }
+.bars .bar { display: grid; grid-template-columns: minmax(150px, 1.3fr) 3fr auto; gap: 10px; align-items: center; margin: 6px 0; font-size: 13px; }
 .bars .track { height: 10px; background: var(--wash); border-radius: 4px; overflow: hidden; }
 .bars .fill { height: 100%; border-radius: 4px; background: var(--accent); }
 .bars .v { color: var(--text-2); font-variant-numeric: tabular-nums; }

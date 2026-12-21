@@ -48,9 +48,9 @@ CHECKPOINTS_KEPT = 5
 REMEMBERED_RESULTS = 10_000
 # The public dashboard: static files from web/, live.json written by dashboard.py.
 WEB_FILES = {"/": "index.html", "/index.html": "index.html", "/app.js": "app.js", "/style.css": "style.css",
-             "/favicon.svg": "favicon.svg"}
+             "/favicon.svg": "favicon.svg", "/logo.png": "logo.png"}
 WEB_TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
-             ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".json": "application/json"}
+             ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".json": "application/json"}
 HW_INTS = {"cores": 4096, "threads": 8192, "sockets": 64, "processes": 8192, "arenas": 1024, "worker_version": 10_000}
 HW_STRS = {"device": 80, "cpu": 100, "os": 40}
 

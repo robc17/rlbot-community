@@ -28,6 +28,11 @@ function ago(t) {
   if (s < 172800) return Math.round(s / 3600) + " h ago";
   return Math.round(s / 86400) + " days ago";
 }
+// How long since t, in one unit: 33m, 21h, 2d.
+function lasted(t) {
+  const m = Math.max(0, Math.floor((Date.now() / 1000 - t) / 60));
+  return m < 60 ? m + "m" : m < 1440 ? Math.floor(m / 60) + "h" : Math.floor(m / 1440) + "d";
+}
 const when = t => new Date(t * 1000).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 const dayTick = t => new Date(t * 1000).toLocaleDateString([], { month: "short", day: "numeric" });
 const hourTick = t => new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -252,8 +257,8 @@ function renderChecks(d) {
 
 function renderWho(d) {
   const max = Math.max(1, ...d.contributors.map(c => c.steps));
-  document.getElementById("who").innerHTML = `<div class="bars">${d.contributors.map(c => `
-    <div class="bar"><div>${esc(c.name)}${c.server ? '<span class="badge">ours</span>' : ""}${c.online ? ' <span class="on" title="online">● online</span>' : ""}</div>
+  document.getElementById("who").innerHTML = `${d.contributors.some(c => c.online) ? '<div class="on-key"><span class="on-dot"></span>online</div>' : ""}<div class="bars">${d.contributors.map(c => `
+    <div class="bar"><div>${c.online ? '<span class="on-dot" role="img" aria-label="online"></span>' : ""}${esc(c.name)}${c.online && c.online_since ? ` <span class="on-for" title="online since ${esc(when(c.online_since))}">(${lasted(c.online_since)})</span>` : ""}</div>
       <div class="track"><div class="fill" style="width:${(100 * c.steps / max).toFixed(1)}%;background:${colorFor(d.series_names.includes(c.name) ? c.name : "others")}"></div></div>
       <div class="v">${big(c.steps)}</div></div>`).join("")}</div>
     <table style="margin-top:10px"><thead><tr><th>Who</th><th class="num">Hours</th><th class="num">Points</th><th class="num">Streak</th><th class="num">Now</th><th>Last result</th></tr></thead><tbody>${
@@ -319,7 +324,6 @@ function renderLog(d) {
 function renderAll() {
   if (!data) return;
   const s = data.stats;
-  document.getElementById("now-text").textContent = data.now_text;
   renderTiles(s, data);
   renderSpeed(data);
   renderSmall(data);

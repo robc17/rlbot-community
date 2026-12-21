@@ -311,11 +311,15 @@ class Dashboard:
             u = points.get(next((k for k in points if who(k) == name), name), {})
             mine = [m for m in machines.values() if who(m.get("user", "")) == name]
             hw = [m["hw"] for m in mine if m.get("hw")]
+            online = any(now - m.get("last_seen", 0) < ACTIVE_SECONDS for m in mine)
+            # Start of the longest session still going, for "online for".
+            since = min((s0["t"] for _, s0, s1, _ in sessions
+                         if who(s0["user"]) == name and now - s1["t"] <= SESSION_GAP), default=None)
             contributors.append({
                 "name": name, "server": name == SERVER_NAME, "steps": steps,
                 "hours": round(u.get("seconds", 0) / 3600, 1), "points": round(u.get("points", 0), 1),
                 "streak": u.get("streak", 0), "last_seen": round(last_by_user.get(name, 0)),
-                "online": any(now - m.get("last_seen", 0) < ACTIVE_SECONDS for m in mine),
+                "online": online, "online_since": round(since) if online and since else None,
                 "machines": len(mine), "gpu": any(h.get("gpu") for h in hw) if hw else None,
                 "cores": sum(h.get("cores", 0) for h in hw) or None,
                 "speed_now": round(sum(r["ts"] for r in used if r["t"] > now - 600 and who(r["user"]) == name) / 600),
