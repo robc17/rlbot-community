@@ -135,9 +135,9 @@ Everything that runs, on your machine and on the server, is in this repo:
 | # | Contributor | Points | Hours | Days in a row |
 |---|---|---|---|---|
 | 1 | `helper` | 1,685 | 118 | 7 |
-| 2 | `bud` | 216 | 14 | 3 |
+| 2 | `bud` | 246 | 16 | 3 |
 
-_Last updated: 2026-12-22 18:39 UTC_
+_Last updated: 2026-12-22 20:40 UTC_
 <!-- STATS:END -->
 
 ## Using the trained weights
