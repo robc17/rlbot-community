@@ -37,7 +37,7 @@ from screening import Result, Screener
 from settings import valid_name
 
 # Sent with the bot, so they can be tuned without updating every worker.
-WORK = {"play_seconds": 45.0, "max_timesteps": 1_000_000, "epochs": 4, "lr": 3e-4, "ent_coef": 0.01}
+WORK = {"play_seconds": 45.0, "max_timesteps": 1_000_000, "epochs": 4, "lr": 3e-4, "ent_coef": 0.003}
 MIN_TIMESTEPS = 5_000
 MAX_STALENESS = 4  # merges since the sender's copy was handed out
 MERGE_WAIT_SECONDS = 40  # longest a finished result waits for others

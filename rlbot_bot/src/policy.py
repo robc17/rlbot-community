@@ -24,8 +24,11 @@ class NumpyPolicy:
         x = np.exp(x - x.max())
         return x / x.sum()
 
-    def act(self, obs: np.ndarray, stochastic: bool = False) -> int:
+    def act(self, obs: np.ndarray, temperature: float = 0.0) -> int:
+        """0 always takes the top choice, 1 samples as in training."""
         probs = self.probabilities(obs)
-        if stochastic:
+        if temperature > 0:
+            probs = probs ** (1 / temperature)
+            probs /= probs.sum()
             return int(self.rng.choice(len(probs), p=probs))
         return int(np.argmax(probs))

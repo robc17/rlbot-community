@@ -21,6 +21,7 @@ from rlgym.rocket_league.common_values import (
     BLUE_TEAM,
     CAR_MAX_SPEED,
     ORANGE_GOAL_BACK,
+    TICKS_PER_SECOND,
 )
 from rlgym.rocket_league.reward_functions import (
     CombinedReward,
@@ -148,6 +149,67 @@ class FaceBallReward(RewardFunction[AgentID, GameState, float]):
         return rewards
 
 
+def is_kickoff(state: GameState) -> bool:
+    """Ball resting on the center spot and every car standing still."""
+    ball = state.ball
+    return bool(
+        np.linalg.norm(ball.position[:2]) < 1
+        and np.linalg.norm(ball.linear_velocity) < 1
+        and all(np.linalg.norm(c.physics.linear_velocity) < 1 for c in state.cars.values())
+    )
+
+
+class KickoffReward(RewardFunction[AgentID, GameState, float]):
+    """
+    Rewards reaching the ball first on a kickoff, as fast as possible.
+
+    Pays once per kickoff, at the first touch, so it can't be farmed: +win for
+    the car that got there first and -win for the other (neither on a tie),
+    plus speed * (average speed to the ball / max car speed) for whoever
+    touched it. Average speed rather than time keeps the five spawn
+    distances comparable.
+    """
+
+    def __init__(self, win: float = 1.0, speed: float = 1.0):
+        self.win, self.speed = win, speed
+
+    def reset(
+        self,
+        agents: List[AgentID],
+        initial_state: GameState,
+        shared_info: Dict[str, Any],
+    ) -> None:
+        self.active = is_kickoff(initial_state)
+        self.start_tick = initial_state.tick_count
+        self.start_dist = {
+            a: float(np.linalg.norm(initial_state.ball.position - initial_state.cars[a].physics.position))
+            for a in agents
+        }
+
+    def get_rewards(
+        self,
+        agents: List[AgentID],
+        state: GameState,
+        is_terminated: Dict[AgentID, bool],
+        is_truncated: Dict[AgentID, bool],
+        shared_info: Dict[str, Any],
+    ) -> Dict[AgentID, float]:
+        rewards = {a: 0.0 for a in agents}
+        if not self.active:
+            return rewards
+        first = {a for a in agents if state.cars[a].ball_touches > 0}
+        if not first:
+            return rewards
+        self.active = False
+        seconds = (state.tick_count - self.start_tick) / TICKS_PER_SECOND
+        for a in agents:
+            if len(first) < len(agents):
+                rewards[a] += self.win if a in first else -self.win
+            if a in first:
+                rewards[a] += self.speed * self.start_dist[a] / seconds / CAR_MAX_SPEED
+        return rewards
+
+
 def build_reward_fn(trick_shot_mode: bool = False) -> CombinedReward:
     """
     Assembles the full weighted reward.
@@ -166,6 +228,10 @@ def build_reward_fn(trick_shot_mode: bool = False) -> CombinedReward:
         # Scoring is the actual objective -- everything else exists only to
         # get the agent to a place where it can learn this signal faster.
         (GoalReward(), 20.0),
+        # First to the ball on kickoffs, once per kickoff (2026-12-23). In a
+        # 10-minute trial: first touch 3.35s -> 2.55s and 57% of goals against
+        # the bot it started from. 3x this weight was no faster and won less.
+        (KickoffReward(), 1.0),
         # FIX (2026-12-12, bud): the 2026-12-09 reweight above addressed the
         # wrong thing. It rebalanced the dense terms *relative to each
         # other* but never checked them against GoalReward's actual share

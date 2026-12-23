@@ -17,6 +17,7 @@ from rlbot_training.env_config import build_env, probe_obs_action_sizes
 
 GAMMA, LAMBDA, CLIP, MAX_GRAD_NORM = 0.99, 0.95, 0.2, 0.5
 UPDATES_PER_EPOCH = 10
+KICKOFF_DRILL_FRAC = 0.3
 
 # Learning runs on the GPU when this torch build can see one (the
 # rlbot-worker-gpu image started with `--gpus all`); playing always stays on
@@ -59,7 +60,7 @@ class Player:
     def __init__(self, seed: int, arenas: int = 1):
         np.random.seed(seed % 2**32)
         torch.manual_seed(seed)
-        self.envs = [build_env() for _ in range(arenas)]
+        self.envs = [build_env(kickoff_drill_frac=KICKOFF_DRILL_FRAC) for _ in range(arenas)]
         self.obs = [env.reset() for env in self.envs]
 
     @staticmethod

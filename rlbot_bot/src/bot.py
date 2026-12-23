@@ -47,11 +47,10 @@ HERE = Path(__file__).resolve().parent
 POLICY_FILE = HERE / "policy.npz"
 METADATA_FILE = HERE / "policy.json"
 
-# Set CSBOT_STOCHASTIC=1 to sample actions from the policy's
-# probabilities (as during training) instead of always taking the most likely
-# one. Sampling is a bit more varied/unpredictable; argmax is the usual
-# choice for playing.
-STOCHASTIC = os.environ.get("CSBOT_STOCHASTIC", "0") == "1"
+# How freely it picks among its likely moves: 0 always takes the top choice, 1
+# samples as in training. 0 is no stronger than 0.25, and two bots at 0 often
+# freeze at kickoff, each waiting for the other. CSBOT_STOCHASTIC=1 means 1.
+TEMPERATURE = 1.0 if os.environ.get("CSBOT_STOCHASTIC") == "1" else float(os.environ.get("CSBOT_TEMPERATURE", "0.25"))
 
 PLAYING_PHASES = (flat.MatchPhase.Kickoff, flat.MatchPhase.Active)
 
@@ -120,10 +119,10 @@ class CSBot(Bot):
         self.opening_move = None  # decided from the final countdown state
 
         self.logger.info(
-            "Loaded policy from checkpoint %s (%s timesteps); %s actions",
+            "Loaded policy from checkpoint %s (%s timesteps); temperature %s",
             self.meta.get("checkpoint", "?"),
             f"{self.meta['timesteps']:,}" if "timesteps" in self.meta else "?",
-            "sampled" if STOCHASTIC else "argmax",
+            TEMPERATURE,
         )
 
     # ---- policy -> controller ------------------------------------------------
@@ -149,7 +148,7 @@ class CSBot(Bot):
     def _decide(self) -> flat.ControllerState:
         obs = self.build_obs()
         throttle, steer, pitch, yaw, roll, jump, boost, handbrake = self.lookup_table[
-            self.policy.act(obs, STOCHASTIC)
+            self.policy.act(obs, TEMPERATURE)
         ]
         return flat.ControllerState(
             throttle=float(throttle),

@@ -96,9 +96,9 @@ For the best timing, cap Rocket League's frame rate at 120 or 240 FPS (not 360 o
 
 - It was trained 1v1 in an Octane and plays best that way. In 2v2 or 3v3 it still
   runs, but it only pays attention to itself and the nearest opponent.
-- Set the environment variable `CSBOT_STOCHASTIC=1` to make it sample
-  moves the way it did during training, rather than always taking its top choice.
-  That makes it less predictable, and sometimes sillier.
+- Set the environment variable `CSBOT_TEMPERATURE` to change how freely it picks
+  among its likely moves: `0` always takes its top choice, `1` plays the way it did
+  during training (less predictable, sometimes sillier). The default is `0.25`.
 - It only knows standard soccer rules on a standard map. Mutators and other modes are untested.
 
 Source, training setup, and how to donate CPU time: https://github.com/robc17/rlbot-community

@@ -7,9 +7,11 @@ Everything here is 1v1, tick_skip=8 (the agent acts once every 8 physics
 ticks -- ~15 actions/sec at RL's 120hz, the standard choice for public bots:
 fast enough for mechanics, slow enough to keep the action space tractable).
 """
+import random
 from typing import Any, Literal, Optional, TypeAlias
 
 import numpy as np
+from rlgym.api import DoneCondition
 from rlgym.rocket_league.api import GameState
 
 AgentID: TypeAlias = str
@@ -23,18 +25,45 @@ ActionSpaceType: TypeAlias = tuple
 TICK_SKIP = 8
 NO_TOUCH_TIMEOUT_SECONDS = 30
 GAME_TIMEOUT_SECONDS = 300
+KICKOFF_DRILL_SECONDS = 4
+
+
+class KickoffDrillCondition(DoneCondition):
+    """
+    Ends a `fraction` of kickoff episodes KICKOFF_DRILL_SECONDS after the
+    first touch. A kickoff is only ~3 seconds of an episode, so without this
+    the bot gets very little practice at them.
+    """
+
+    def __init__(self, fraction: float):
+        self.fraction = fraction
+
+    def reset(self, agents, initial_state, shared_info) -> None:
+        from rlbot_training.rewards import is_kickoff
+
+        self.active = random.random() < self.fraction and is_kickoff(initial_state)
+        self.touch_tick = None
+
+    def is_done(self, agents, state, shared_info) -> dict:
+        if self.active and self.touch_tick is None and any(c.ball_touches > 0 for c in state.cars.values()):
+            self.touch_tick = state.tick_count
+        done = self.touch_tick is not None and state.tick_count - self.touch_tick >= KICKOFF_DRILL_SECONDS * 120
+        return {a: done for a in agents}
 
 
 def build_env(
     render: bool = False,
     trick_shot: Optional[str] = None,
     trick_shot_frac: float = 1.0,
+    kickoff_drill_frac: float = 0.0,
 ):
     """
     trick_shot=None: normal 1v1 training distribution (kickoffs + randomized
     states, see state_setters.build_state_mutator).
     trick_shot="air_dribble" (etc.): fine-tuning distribution mixing the named
     drill in at `trick_shot_frac` of episodes (1.0 = always the drill).
+    kickoff_drill_frac: share of kickoffs cut short after the first touch, for
+    extra kickoff practice (training only; 0 = every game plays out).
     render=True attaches RLViserRenderer so watch_checkpoint.py can display
     the episode; leave False for headless training/benchmarking (it has a
     meaningful per-step cost).
@@ -73,6 +102,7 @@ def build_env(
     truncation_condition = AnyCondition(
         NoTouchTimeoutCondition(timeout_seconds=NO_TOUCH_TIMEOUT_SECONDS),
         TimeoutCondition(timeout_seconds=GAME_TIMEOUT_SECONDS),
+        KickoffDrillCondition(kickoff_drill_frac),
     )
 
     reward_fn = build_reward_fn(trick_shot_mode=trick_shot is not None)
